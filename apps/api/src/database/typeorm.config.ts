@@ -11,6 +11,8 @@ function toBool(value: string | undefined, fallback = false) {
 export function typeOrmModuleOptions(): TypeOrmModuleOptions {
   return {
     type: "postgres",
+    uuidExtension: "pgcrypto",
+    installExtensions: false,
     host: process.env.DATABASE_HOST ?? "localhost",
     port: Number(process.env.DATABASE_PORT ?? 55432),
     username: process.env.DATABASE_USER ?? "keo_the_thao",

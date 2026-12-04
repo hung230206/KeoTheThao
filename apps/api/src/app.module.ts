@@ -9,6 +9,8 @@ import { User } from "./domain/user.entity";
 import { Match } from "./domain/match.entity";
 import { JoinRequest } from "./domain/join-request.entity";
 import { MatchPositionRequirement } from "./domain/match-position-requirement.entity";
+import { PhoneVerification } from "./auth/phone-verification";
+import { OperationsController } from "./operations/operations";
 import { AuthService } from "./auth/auth.service";
 import { AuthGuard } from "./auth/auth";
 import { AuthController } from "./auth/auth.controller";
@@ -40,7 +42,18 @@ import { MatchesService } from "./matches/matches.service";
       useFactory: typeOrmModuleOptions,
     }),
   ],
-  controllers: [AppController, AuthController, MatchesController],
-  providers: [AppService, AuthService, AuthGuard, MatchesService],
+  controllers: [
+    AppController,
+    AuthController,
+    MatchesController,
+    OperationsController,
+  ],
+  providers: [
+    PhoneVerification,
+    AppService,
+    AuthService,
+    AuthGuard,
+    MatchesService,
+  ],
 })
 export class AppModule {}

@@ -1,6 +1,6 @@
 "use client";
 import { useState, type FormEvent } from "react";
-import { api, cities, levels, sports, type Match, type User } from "../lib/api";
+import { api, levels, sports, type Match, type User } from "../lib/api";
 import { Icon } from "./icons";
 
 const message = (error: unknown) =>
@@ -15,20 +15,52 @@ export function AuthForm({
   onSuccess: (user: User) => void;
   onSwitch: () => void;
 }) {
-  const [error, setError] = useState("");
+  const [reset, setReset] = useState(false);
+  const [phoneNumber, setPhoneNumber] = useState("");
   const [busy, setBusy] = useState(false);
-  async function submit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const needsCode = register || reset;
+  async function sendCode() {
     setBusy(true);
     setError("");
-    const values = Object.fromEntries(new FormData(e.currentTarget));
+    setNotice("");
     try {
-      onSuccess(
-        await api<User>(`/auth/${register ? "register" : "login"}`, {
+      const result = await api<{ message: string }>("/auth/code", {
+        method: "POST",
+        body: JSON.stringify({ phoneNumber }),
+      });
+      setNotice(result.message);
+    } catch (err) {
+      setError(message(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const body = JSON.stringify(
+      Object.fromEntries(new FormData(event.currentTarget)),
+    );
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      if (reset) {
+        const result = await api<{ message: string }>("/auth/reset", {
           method: "POST",
-          body: JSON.stringify(values),
-        }),
-      );
+          body,
+        });
+        setReset(false);
+        setNotice(result.message);
+      } else {
+        onSuccess(
+          await api<User>(register ? "/auth/register" : "/auth/login", {
+            method: "POST",
+            body,
+          }),
+        );
+      }
     } catch (err) {
       setError(message(err));
     } finally {
@@ -43,47 +75,90 @@ export function AuthForm({
           <input
             name="name"
             autoComplete="name"
-            placeholder="Tên đồng đội sẽ gọi bạn"
-            required
             minLength={2}
             maxLength={80}
+            required
           />
         </label>
       )}
       <label>
-        Email
+        Số điện thoại
         <input
-          name="email"
-          type="email"
-          autoComplete="email"
-          placeholder="ban@example.com"
+          name="phoneNumber"
+          type="tel"
+          autoComplete="tel"
+          placeholder="09xxxxxxxx"
+          value={phoneNumber}
+          onChange={(event) => setPhoneNumber(event.target.value)}
+          maxLength={20}
           required
-          maxLength={254}
         />
       </label>
+      {needsCode && (
+        <>
+          <button
+            type="button"
+            className="button ghost"
+            disabled={busy || !phoneNumber.trim()}
+            onClick={sendCode}
+          >
+            Gửi mã SMS
+          </button>
+          <label>
+            Mã xác thực
+            <input
+              name="code"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              pattern="[0-9]{6}"
+              maxLength={6}
+              required
+            />
+          </label>
+        </>
+      )}
       <label>
-        Mật khẩu
+        {reset ? "Mật khẩu mới" : "Mật khẩu"}
         <input
+          key={String(reset)}
           name="password"
           type="password"
-          autoComplete={register ? "new-password" : "current-password"}
-          placeholder="Ít nhất 8 ký tự"
+          autoComplete={needsCode ? "new-password" : "current-password"}
           minLength={8}
           maxLength={128}
           required
         />
       </label>
+      {notice && <p role="status">{notice}</p>}
       {error && (
         <p className="error" role="alert">
           {error}
         </p>
       )}
       <button className="button primary full" disabled={busy}>
-        {busy ? "Đang xử lý…" : register ? "Tạo tài khoản" : "Đăng nhập"}
+        {busy
+          ? "Đang xử lý…"
+          : reset
+            ? "Đặt lại mật khẩu"
+            : register
+              ? "Tạo tài khoản"
+              : "Đăng nhập"}
         <Icon name="arrow" size={18} />
       </button>
+      {!register && (
+        <button
+          type="button"
+          className="text-button"
+          onClick={() => {
+            setReset(!reset);
+            setError("");
+            setNotice("");
+          }}
+        >
+          {reset ? "Quay lại đăng nhập" : "Quên mật khẩu?"}
+        </button>
+      )}
       <p className="form-foot">
-        {register ? "Đã có tài khoản? " : "Chưa có tài khoản? "}
         <button type="button" className="text-button" onClick={onSwitch}>
           {register ? "Đăng nhập" : "Đăng ký ngay"}
         </button>
@@ -110,7 +185,6 @@ export function MatchForm({
   >([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [selectedCity, setSelectedCity] = useState(initial?.city ?? cities[0]);
   const [tomorrow] = useState(() => {
     const date = new Date(Date.now() + 86400000);
     date.setHours(19, 0, 0, 0);
@@ -123,7 +197,6 @@ export function MatchForm({
     const data = Object.fromEntries(new FormData(e.currentTarget));
     const payload = {
       ...data,
-      city: selectedCity,
       startsAt: new Date(data.startsAt as string).toISOString(),
       durationMinutes: Number(data.durationMinutes),
       fee: Number(data.fee),
@@ -202,27 +275,11 @@ export function MatchForm({
           />
         </label>
         <label>
-          Thành phố
-          <input
-            list="match-cities"
-            value={selectedCity}
-            onChange={(e) => setSelectedCity(e.target.value)}
-            required
-            minLength={2}
-            maxLength={80}
-          />
-          <datalist id="match-cities">
-            {cities.map((c) => (
-              <option key={c} value={c} />
-            ))}
-          </datalist>
-        </label>
-        <label>
-          Quận / huyện
+          Phường / xã
           <input
             name="district"
             defaultValue={initial?.district}
-            placeholder="VD: Bình Thạnh"
+            placeholder="VD: Ninh Kiều"
             required
             minLength={2}
             maxLength={80}
@@ -234,7 +291,7 @@ export function MatchForm({
         <input
           name="venue"
           defaultValue={initial?.venue}
-          placeholder="VD: Sân thể thao Gia Định"
+          placeholder="VD: Sân thể thao Cần Thơ"
           required
           minLength={2}
           maxLength={160}
@@ -412,16 +469,6 @@ export function ProfileForm({
         <input
           name="name"
           defaultValue={user.name}
-          required
-          minLength={2}
-          maxLength={80}
-        />
-      </label>
-      <label>
-        Thành phố
-        <input
-          name="city"
-          defaultValue={user.city}
           required
           minLength={2}
           maxLength={80}

@@ -3,7 +3,6 @@ import { useEffect, useRef, useState } from "react";
 import { useNow } from "../lib/use-now";
 import {
   api,
-  cities,
   dateLabel,
   initials,
   levels,
@@ -18,6 +17,7 @@ import { Icon, SportIcon, type IconName } from "./icons";
 import { MatchCard } from "./match-card";
 import { Modal } from "./modal";
 import { AuthForm, MatchForm, ProfileForm } from "./forms";
+import { CommunityPanel } from "./community";
 import { MatchDetail } from "./match-detail";
 
 type View = "discover" | "mine" | "profile";
@@ -39,7 +39,6 @@ export default function Dashboard() {
   const [selected, setSelected] = useState<Match | null>(null);
   const [editMatch, setEditMatch] = useState<Match | undefined>();
   const [sport, setSport] = useState("");
-  const [city, setCity] = useState("");
   const [level, setLevel] = useState("");
   const [date, setDate] = useState("");
   const [available, setAvailable] = useState(false);
@@ -116,7 +115,6 @@ export default function Dashboard() {
       setError("");
       const params = new URLSearchParams({ page: String(page), sort });
       if (sport) params.set("sport", sport);
-      if (city) params.set("city", city);
       if (level) params.set("level", level);
       if (query) params.set("q", query);
       if (available) params.set("available", "true");
@@ -142,7 +140,7 @@ export default function Dashboard() {
     return () => {
       active = false;
     };
-  }, [sport, city, level, date, query, available, page, sort, revision]);
+  }, [sport, level, date, query, available, page, sort, revision]);
   function refresh() {
     setRevision((r) => r + 1);
   }
@@ -185,7 +183,6 @@ export default function Dashboard() {
   }
   function reset() {
     setSport("");
-    setCity("");
     setLevel("");
     setDate("");
     setSearch("");
@@ -203,14 +200,7 @@ export default function Dashboard() {
     (sum, m) => sum + (m.pendingCount ?? 0),
     0,
   );
-  const filtersActive = !!(
-    city ||
-    level ||
-    date ||
-    search ||
-    available ||
-    sport
-  );
+  const filtersActive = !!(level || date || search || available || sport);
   const navigation: { id: View; title: string; icon: IconName }[] = [
     { id: "discover", title: "Khám phá kèo", icon: "grid" },
     { id: "mine", title: "Kèo của tôi", icon: "calendar" },
@@ -312,7 +302,7 @@ export default function Dashboard() {
       <div className="workspace">
         <header className="topbar">
           <div className="breadcrumb">
-            Sân chơi cộng đồng
+            Sân chơi Cần Thơ
             <Icon name="chevron" size={14} />
             <strong>{navigation.find((n) => n.id === view)?.title}</strong>
           </div>
@@ -417,27 +407,6 @@ export default function Dashboard() {
                 ))}
               </div>
               <div className="filter-bar">
-                <div className="filter-control">
-                  <Icon name="pin" size={17} />
-                  <select
-                    aria-label="Thành phố"
-                    value={city}
-                    onChange={(e) => {
-                      setCity(e.target.value);
-                      setPage(1);
-                    }}
-                  >
-                    <option value="">Tất cả thành phố</option>
-                    {Array.from(
-                      new Set([
-                        ...cities,
-                        ...(result?.items.map((m) => m.city) ?? []),
-                      ]),
-                    ).map((c) => (
-                      <option key={c}>{c}</option>
-                    ))}
-                  </select>
-                </div>
                 <div className="filter-control">
                   <Icon name="calendar" size={17} />
                   <input
@@ -740,7 +709,7 @@ export default function Dashboard() {
                   <div className="profile-identity">
                     <span className="avatar huge">{initials(user.name)}</span>
                     <h2>{user.name}</h2>
-                    <p>{user.email}</p>
+                    <p>{user.phoneNumber}</p>
                     <span>
                       <Icon name="pin" size={16} />
                       {user.city}
@@ -761,6 +730,7 @@ export default function Dashboard() {
                       }}
                     />
                   </div>
+                  <CommunityPanel key={user.id} moderator={!!user.moderator} />
                 </div>
               )}
             </>

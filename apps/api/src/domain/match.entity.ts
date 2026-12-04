@@ -40,6 +40,7 @@ export class Match {
   @Column({ type: "varchar", length: 20 }) sport: Sport;
   @Column({ type: "varchar", length: 20, default: "all" }) level: Level;
   @Column({ length: 80 }) city: string;
+  @Column({ type: "boolean", default: false }) hidden: boolean;
   @Column({ length: 80 }) district: string;
   @Column({ length: 160 }) venue: string;
   @Column({ length: 240 }) address: string;

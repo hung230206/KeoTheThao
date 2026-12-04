@@ -4,7 +4,7 @@ import { Match } from "../domain/match.entity";
 import { MatchPositionRequirement } from "../domain/match-position-requirement.entity";
 import { JoinRequest } from "../domain/join-request.entity";
 import { hashPassword } from "../auth/password";
-import type { Sport } from "../domain/constants";
+import { MARKET_CITY, type Sport } from "../domain/constants";
 
 async function seed() {
   if (process.env.NODE_ENV === "production")
@@ -33,15 +33,27 @@ async function seed() {
             : i === 1
               ? "player@keo.local"
               : `demo${i}@keo.local`;
-        let user = await manager.findOneBy(User, { email });
+        const phoneNumber = `+8490000000${i + 1}`;
+        let user =
+          (await manager.findOneBy(User, { phoneNumber })) ??
+          (await manager.findOneBy(User, { email }));
+        if (user && !user.phoneNumber) {
+          await manager.update(User, user.id, {
+            phoneNumber,
+            city: MARKET_CITY,
+            moderator: i === 0,
+          });
+          user.phoneNumber = phoneNumber;
+        }
         if (!user)
           user = await manager.save(
             User,
             manager.create(User, {
-              email,
+              phoneNumber,
+              moderator: i === 0,
               name: names[i],
               passwordHash,
-              city: "TP. Hồ Chí Minh",
+              city: MARKET_CITY,
               sports: ["football", "badminton"],
               bio: "Thích vận động và làm quen đồng đội mới. Hẹn gặp bạn trên sân!",
             }),
@@ -61,9 +73,9 @@ async function seed() {
         {
           title: "Tan làm, ra sân! Bóng đá 5 người",
           sport: "football",
-          venue: "Sân bóng Thảo Điền",
-          district: "TP. Thủ Đức",
-          address: "12 Nguyễn Văn Hưởng, Thảo Điền",
+          venue: "Sân demo Cần Thơ",
+          district: "Ninh Kiều",
+          address: "Địa điểm minh họa tại Cần Thơ",
           capacity: 10,
           fee: 70000,
           positions: [
@@ -74,9 +86,9 @@ async function seed() {
         {
           title: "Cầu lông giao lưu, đón bạn mới",
           sport: "badminton",
-          venue: "CLB cầu lông Phú Thọ",
-          district: "Quận 11",
-          address: "219 Lý Thường Kiệt, Phường 15",
+          venue: "Sân demo Cần Thơ",
+          district: "Ninh Kiều",
+          address: "Địa điểm minh họa tại Cần Thơ",
           capacity: 8,
           fee: 60000,
           positions: [],
@@ -84,9 +96,9 @@ async function seed() {
         {
           title: "Hoops cuối tuần · 3 đấu 3",
           sport: "basketball",
-          venue: "Sân bóng rổ Rạch Miễu",
-          district: "Phú Nhuận",
-          address: "1 Hoa Phượng, Phường 2",
+          venue: "Sân demo Cần Thơ",
+          district: "Ninh Kiều",
+          address: "Địa điểm minh họa tại Cần Thơ",
           capacity: 6,
           fee: 40000,
           positions: [],
@@ -94,9 +106,9 @@ async function seed() {
         {
           title: "Pickleball buổi sáng cùng hội mình",
           sport: "pickleball",
-          venue: "Sân Happy Pickleball",
-          district: "Bình Thạnh",
-          address: "25 D5, Phường 25",
+          venue: "Sân demo Cần Thơ",
+          district: "Ninh Kiều",
+          address: "Địa điểm minh họa tại Cần Thơ",
           capacity: 4,
           fee: 90000,
           positions: [],
@@ -104,9 +116,9 @@ async function seed() {
         {
           title: "Bóng chuyền vui, ai cũng được chơi",
           sport: "volleyball",
-          venue: "Sân thể thao Tân Bình",
-          district: "Tân Bình",
-          address: "448 Hoàng Văn Thụ, Phường 4",
+          venue: "Sân demo Cần Thơ",
+          district: "Ninh Kiều",
+          address: "Địa điểm minh họa tại Cần Thơ",
           capacity: 12,
           fee: 0,
           positions: [
@@ -117,9 +129,9 @@ async function seed() {
         {
           title: "Tennis đôi · Hẹn nhau trên sân",
           sport: "tennis",
-          venue: "Sân tennis Gia Định",
-          district: "Gò Vấp",
-          address: "2 Nguyễn Kiệm, Phường 3",
+          venue: "Sân demo Cần Thơ",
+          district: "Ninh Kiều",
+          address: "Địa điểm minh họa tại Cần Thơ",
           capacity: 4,
           fee: 120000,
           positions: [],
@@ -127,19 +139,19 @@ async function seed() {
         {
           title: "Bóng đá 7 người tối thứ sáu",
           sport: "football",
-          venue: "Sân bóng Thành Phát",
-          district: "Tân Bình",
-          address: "15 Trường Chinh, Phường 12",
+          venue: "Sân demo Cần Thơ",
+          district: "Ninh Kiều",
+          address: "Địa điểm minh họa tại Cần Thơ",
           capacity: 14,
           fee: 80000,
           positions: [],
         },
         {
-          title: "Cầu lông sau giờ học tại Hà Nội",
+          title: "Cầu lông sau giờ học",
           sport: "badminton",
-          venue: "Sân Cầu Giấy",
-          district: "Cầu Giấy",
-          address: "35 Trần Quý Kiên, Dịch Vọng",
+          venue: "Sân demo Cần Thơ",
+          district: "Ninh Kiều",
+          address: "Địa điểm minh họa tại Cần Thơ",
           capacity: 6,
           fee: 50000,
           positions: [],
@@ -149,6 +161,7 @@ async function seed() {
         const game = games[i];
         if (
           await manager.findOneBy(Match, {
+            city: MARKET_CITY,
             title: game.title,
             hostId: users[0].id,
           })
@@ -163,7 +176,7 @@ async function seed() {
           manager.create(Match, {
             ...data,
             hostId: users[0].id,
-            city: i === 7 ? "Hà Nội" : "TP. Hồ Chí Minh",
+            city: MARKET_CITY,
             startsAt,
             durationMinutes: 90,
             level: i === 5 ? "intermediate" : "all",
@@ -208,7 +221,7 @@ async function seed() {
       }
     });
     console.log(
-      "Demo data ready. Accounts: host@keo.local / player@keo.local. Password: SEED_PASSWORD or the documented development default.",
+      "Demo data ready. Accounts: 0900000001 / 0900000002. Password: SEED_PASSWORD or the documented development default.",
     );
   } finally {
     await dataSource.destroy();

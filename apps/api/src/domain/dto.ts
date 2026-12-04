@@ -3,7 +3,7 @@ import {
   ArrayMaxSize,
   ArrayUnique,
   IsArray,
-  IsEmail,
+  Matches,
   IsIn,
   IsInt,
   IsISO8601,
@@ -21,21 +21,29 @@ import { LEVELS, SPORTS, type Level, type Sport } from "./constants";
 const trim = ({ value }: { value: unknown }) =>
   typeof value === "string" ? value.trim() : value;
 
-export class LoginDto {
-  @Transform(({ value }: { value: unknown }) =>
-    typeof value === "string" ? value.trim().toLowerCase() : value,
-  )
-  @IsEmail()
-  @MaxLength(254)
-  email: string;
+export class PhoneDto {
+  @Transform(({ value }: { value: unknown }) => {
+    if (typeof value !== "string") return value;
+    const compact = value.trim().replace(/[ .-]/g, "");
+    return compact.startsWith("0") ? "+84" + compact.slice(1) : compact;
+  })
+  @Matches(/^\+84[35789]\d{8}$/, {
+    message: "Số điện thoại Việt Nam không hợp lệ.",
+  })
+  phoneNumber: string;
+}
+export class LoginDto extends PhoneDto {
   @IsString() @MinLength(8) @MaxLength(128) password: string;
 }
 export class RegisterDto extends LoginDto {
+  @Matches(/^\d{6}$/) code: string;
   @Transform(trim) @IsString() @MinLength(2) @MaxLength(80) name: string;
+}
+export class ResetPasswordDto extends LoginDto {
+  @Matches(/^\d{6}$/) code: string;
 }
 export class ProfileDto {
   @Transform(trim) @IsString() @MinLength(2) @MaxLength(80) name: string;
-  @Transform(trim) @IsString() @MinLength(2) @MaxLength(80) city: string;
   @Transform(trim) @IsString() @MaxLength(500) bio: string;
   @IsArray()
   @ArrayMaxSize(6)
@@ -51,7 +59,6 @@ export class MatchDto {
   @Transform(trim) @IsString() @MinLength(5) @MaxLength(120) title: string;
   @IsIn(SPORTS) sport: Sport;
   @IsIn(LEVELS) level: Level;
-  @Transform(trim) @IsString() @MinLength(2) @MaxLength(80) city: string;
   @Transform(trim) @IsString() @MinLength(2) @MaxLength(80) district: string;
   @Transform(trim) @IsString() @MinLength(2) @MaxLength(160) venue: string;
   @Transform(trim) @IsString() @MinLength(5) @MaxLength(240) address: string;
@@ -69,7 +76,6 @@ export class MatchDto {
 export class EditMatchDto {
   @Transform(trim) @IsString() @MinLength(5) @MaxLength(120) title: string;
   @IsIn(LEVELS) level: Level;
-  @Transform(trim) @IsString() @MinLength(2) @MaxLength(80) city: string;
   @Transform(trim) @IsString() @MinLength(2) @MaxLength(80) district: string;
   @Transform(trim) @IsString() @MinLength(2) @MaxLength(160) venue: string;
   @Transform(trim) @IsString() @MinLength(5) @MaxLength(240) address: string;
@@ -91,7 +97,6 @@ export class StatusDto {
 export class ListMatchesDto {
   @IsOptional() @IsIn(SPORTS) sport?: Sport;
   @IsOptional() @IsIn(LEVELS) level?: Level;
-  @IsOptional() @Transform(trim) @IsString() @MaxLength(80) city?: string;
   @IsOptional() @Transform(trim) @IsString() @MaxLength(120) q?: string;
   @IsOptional() @IsISO8601({ strict: true }) from?: string;
   @IsOptional() @IsISO8601({ strict: true }) to?: string;

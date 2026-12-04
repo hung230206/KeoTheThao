@@ -22,7 +22,7 @@ erDiagram
   MATCH_POSITIONS o|--o{ JOIN_REQUESTS : selects
 ```
 
-- `users`: email chuẩn hóa chữ thường/unique, scrypt hash + salt ngẫu nhiên, hồ sơ.
+- `users`: số điện thoại Việt Nam chuẩn hóa `+84` và unique, scrypt hash + salt ngẫu nhiên, hồ sơ.
 - `matches`: chủ kèo, môn, trình độ, địa điểm, thời gian timestamptz, phí, capacity, trạng thái.
 - `match_positions`: vị trí và quota, gắn vào một trận.
 - `join_requests`: unique trận/người, vị trí tùy chọn, lời nhắn, trạng thái, timestamps. Composite foreign key bảo đảm vị trí thuộc chính trận được xin.
@@ -35,4 +35,4 @@ Frontend chia `Dashboard` (khám phá/kèo của tôi/hồ sơ), `MatchCard`, `M
 
 Unit test dùng node:test; integration tạo database tạm riêng, chạy migration và HTTP server trên cổng tạm, kiểm thử transaction thật, rồi thu dọn. Không reset database phát triển.
 
-Phạm vi hiện tại phù hợp cho phát triển nhóm và demo MVP. Các hạng mục trước khi mở công khai: xác minh email/khôi phục mật khẩu, thu hồi phiên, giám sát, backup, kiểm duyệt nội dung và rate limit phân tán; xem roadmap nghiên cứu.
+Phiên JWT có ID lưu trong PostgreSQL. API đối chiếu phiên khi nhận yêu cầu. SMS Verify dùng cho đăng ký và khôi phục. Thông báo được ghi trong cùng transaction với duyệt/từ chối, đổi giờ, hủy hoặc ẩn kèo. Quản trị xử lý báo cáo có lưu người thực hiện và thời điểm. Xem [vận hành](operations.md) để cấu hình SMS, readiness, sao lưu và phục hồi.

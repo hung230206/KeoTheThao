@@ -10,6 +10,8 @@ const ssl = ["1", "true", "yes", "on"].includes(
 
 export default new DataSource({
   type: "postgres",
+  uuidExtension: "pgcrypto",
+  installExtensions: false,
   host: process.env.DATABASE_HOST ?? "localhost",
   port: Number(process.env.DATABASE_PORT ?? 55432),
   username: process.env.DATABASE_USER ?? "keo_the_thao",

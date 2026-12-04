@@ -1,4 +1,6 @@
-# Nghiên cứu và phạm vi MVP
+# Nghiên cứu và phạm vi MVP ban đầu
+
+Bản phát hành hiện tại dành riêng cho Cần Thơ. Xem [README hiện hành](../README.md) và [vận hành](operations.md) để biết tính năng và cấu hình mới.
 
 Ngày nghiên cứu: 27/10/2026. Nguồn: trang sản phẩm và hướng dẫn chính thức. Đây là đề xuất triển khai từ nghiên cứu, chưa thay thế tài liệu yêu cầu được nhóm duyệt.
 

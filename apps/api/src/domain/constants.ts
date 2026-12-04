@@ -1,3 +1,4 @@
+export const MARKET_CITY = "Cần Thơ";
 export const SPORTS = [
   "football",
   "badminton",

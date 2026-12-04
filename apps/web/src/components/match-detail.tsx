@@ -15,6 +15,7 @@ import {
   type User,
 } from "../lib/api";
 import { Icon, SportIcon } from "./icons";
+import { ReportMatch } from "./community";
 import { useNow } from "../lib/use-now";
 
 export function MatchDetail({
@@ -404,6 +405,7 @@ export function MatchDetail({
           </p>
         </form>
       )}
+      {user && !isHost && <ReportMatch matchId={match.id} />}
       {confirm && (
         <div className="confirm-panel" role="alert">
           <strong>

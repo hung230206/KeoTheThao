@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   Injectable,
   NotFoundException,
@@ -6,20 +7,40 @@ import {
 } from "@nestjs/common";
 import { InjectRepository } from "@nestjs/typeorm";
 import { JwtService } from "@nestjs/jwt";
-import { QueryFailedError, Repository } from "typeorm";
+import { DataSource, QueryFailedError, Repository } from "typeorm";
 import { User } from "../domain/user.entity";
-import { LoginDto, ProfileDto, RegisterDto } from "../domain/dto";
+import {
+  LoginDto,
+  ProfileDto,
+  RegisterDto,
+  ResetPasswordDto,
+} from "../domain/dto";
 import { hashPassword, verifyPassword } from "./password";
+import { PhoneVerification } from "./phone-verification";
 
 @Injectable()
 export class AuthService {
   constructor(
     @InjectRepository(User) private readonly users: Repository<User>,
+    private readonly db: DataSource,
     private readonly jwt: JwtService,
+    private readonly verification: PhoneVerification,
   ) {}
+
+  async sendCode(phoneNumber: string) {
+    await this.verification.send(phoneNumber);
+    return { message: "Mã xác thực đã được gửi." };
+  }
+
+  private async verifyCode(phoneNumber: string, code: string) {
+    if (!(await this.verification.check(phoneNumber, code)))
+      throw new BadRequestException("Mã xác thực sai hoặc đã hết hạn.");
+  }
+
   async register(dto: RegisterDto) {
+    await this.verifyCode(dto.phoneNumber, dto.code);
     const user = this.users.create({
-      email: dto.email,
+      phoneNumber: dto.phoneNumber,
       name: dto.name,
       passwordHash: await hashPassword(dto.password),
       sports: [],
@@ -31,47 +52,101 @@ export class AuthService {
         error instanceof QueryFailedError &&
         (error.driverError as { code?: string }).code === "23505"
       )
-        throw new ConflictException("Email này đã được đăng ký.");
+        throw new ConflictException("Số điện thoại này đã được đăng ký.");
       throw error;
     }
     return this.session(user);
   }
+
   async login(dto: LoginDto) {
     const user = await this.users
       .createQueryBuilder("user")
       .addSelect("user.passwordHash")
-      .where("user.email = :email", { email: dto.email })
+      .where("user.phoneNumber = :phoneNumber", {
+        phoneNumber: dto.phoneNumber,
+      })
       .getOne();
-    // Use the same expensive operation for unknown accounts to avoid a cheap email timing probe.
     const valid = user
       ? await verifyPassword(dto.password, user.passwordHash)
       : (await hashPassword(dto.password), false);
     if (!user || !valid)
-      throw new UnauthorizedException("Email hoặc mật khẩu không đúng.");
+      throw new UnauthorizedException(
+        "Số điện thoại hoặc mật khẩu không đúng.",
+      );
     return this.session(user);
   }
+
   private async session(user: User) {
+    const id = await this.db.transaction(async (manager) => {
+      const current = await manager.findOne(User, {
+        select: { id: true, passwordHash: true },
+        where: { id: user.id },
+        lock: { mode: "pessimistic_write" },
+      });
+      if (!current || current.passwordHash !== user.passwordHash)
+        throw new UnauthorizedException("Vui lòng đăng nhập lại.");
+      await manager.query(
+        'DELETE FROM auth_sessions WHERE "expiresAt" <= now()',
+      );
+      const [session] = await manager.query<{ id: string }[]>(
+        `
+        INSERT INTO auth_sessions ("userId", "expiresAt")
+        VALUES ($1, now() + interval '1 day') RETURNING id
+      `,
+        [user.id],
+      );
+      return session.id;
+    });
     return {
-      token: await this.jwt.signAsync({ sub: user.id }),
+      token: await this.jwt.signAsync({ sub: user.id, jti: id }),
       user: this.safe(user),
     };
   }
+
+  async logout(sessionId?: string) {
+    if (sessionId)
+      await this.db.query("DELETE FROM auth_sessions WHERE id = $1", [
+        sessionId,
+      ]);
+  }
+
+  async resetPassword(dto: ResetPasswordDto) {
+    await this.verifyCode(dto.phoneNumber, dto.code);
+    const passwordHash = await hashPassword(dto.password);
+    await this.db.transaction(async (manager) => {
+      const user = await manager.findOne(User, {
+        where: { phoneNumber: dto.phoneNumber },
+        lock: { mode: "pessimistic_write" },
+      });
+      if (!user)
+        throw new BadRequestException("Số điện thoại chưa có tài khoản.");
+      await manager.update(User, user.id, { passwordHash });
+      await manager.query('DELETE FROM auth_sessions WHERE "userId" = $1', [
+        user.id,
+      ]);
+    });
+    return { message: "Đã đổi mật khẩu. Vui lòng đăng nhập lại." };
+  }
+
   private safe(user: User) {
     return {
       id: user.id,
-      email: user.email,
+      phoneNumber: user.phoneNumber,
       name: user.name,
       city: user.city,
       bio: user.bio,
       sports: user.sports,
+      moderator: user.moderator,
       createdAt: user.createdAt,
     };
   }
+
   async me(id: string) {
     const user = await this.users.findOneBy({ id });
     if (!user) throw new NotFoundException("Tài khoản không còn tồn tại.");
     return this.safe(user);
   }
+
   async profile(id: string, dto: ProfileDto) {
     if (!(await this.users.update(id, dto)).affected)
       throw new NotFoundException("Tài khoản không còn tồn tại.");

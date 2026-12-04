@@ -5,7 +5,7 @@ export class Matchmaking1793059200000 implements MigrationInterface {
   async up(queryRunner: QueryRunner) {
     await queryRunner.query(`
       CREATE TABLE users (
-        id uuid PRIMARY KEY DEFAULT uuid_generate_v4(),
+        id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
         email varchar(254) NOT NULL UNIQUE CHECK (email = lower(email)),
         "passwordHash" varchar NOT NULL,
         name varchar(80) NOT NULL,
@@ -15,7 +15,7 @@ export class Matchmaking1793059200000 implements MigrationInterface {
         "createdAt" timestamptz NOT NULL DEFAULT now()
       );
       CREATE TABLE matches (
-        id uuid PRIMARY KEY DEFAULT uuid_generate_v4(),
+        id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
         "hostId" uuid NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
         title varchar(120) NOT NULL,
         sport varchar(20) NOT NULL CHECK (sport IN ('football','badminton','basketball','volleyball','tennis','pickleball')),
@@ -33,7 +33,7 @@ export class Matchmaking1793059200000 implements MigrationInterface {
       CREATE INDEX matches_status_starts_at ON matches(status, "startsAt");
       CREATE INDEX matches_host ON matches("hostId");
       CREATE TABLE match_positions (
-        id uuid PRIMARY KEY DEFAULT uuid_generate_v4(),
+        id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
         "matchId" uuid NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
         name varchar(60) NOT NULL,
         quantity integer NOT NULL CHECK (quantity BETWEEN 1 AND 99),
@@ -41,7 +41,7 @@ export class Matchmaking1793059200000 implements MigrationInterface {
       );
       CREATE INDEX positions_match ON match_positions("matchId");
       CREATE TABLE join_requests (
-        id uuid PRIMARY KEY DEFAULT uuid_generate_v4(),
+        id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
         "matchId" uuid NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
         "userId" uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
         "positionId" uuid NULL REFERENCES match_positions(id) ON DELETE RESTRICT,

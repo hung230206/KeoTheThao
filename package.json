@@ -13,6 +13,8 @@
   },
   "overrides": {
     "multer": "2.5.0",
+    "cross-spawn": "8.0.0",
+    "typeorm": { "glob": "15.0.0" },
     "source-map-js": "1.2.2"
   },
   "scripts": {

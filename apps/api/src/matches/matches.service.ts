@@ -6,11 +6,14 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import { DataSource, EntityManager, In } from "typeorm";
+import { MARKET_CITY } from "../domain/constants";
 import { User } from "../domain/user.entity";
 import { Match } from "../domain/match.entity";
 import { JoinRequest } from "../domain/join-request.entity";
 import { MatchPositionRequirement } from "../domain/match-position-requirement.entity";
 import { EditMatchDto, JoinDto, ListMatchesDto, MatchDto } from "../domain/dto";
+
+import { notifyMatch } from "../operations/operations";
 
 const publicUser = (user: User) => ({
   id: user.id,
@@ -66,10 +69,11 @@ export class MatchesService {
       .createQueryBuilder("m")
       .leftJoinAndSelect("m.host", "host")
       .where("m.status = :status", { status: "open" })
-      .andWhere("m.startsAt > :now", { now: new Date() });
+      .andWhere("m.startsAt > :now", { now: new Date() })
+      .andWhere("m.city = :city", { city: MARKET_CITY })
+      .andWhere("m.hidden = false");
     if (query.sport) qb.andWhere("m.sport = :sport", { sport: query.sport });
     if (query.level) qb.andWhere("m.level = :level", { level: query.level });
-    if (query.city) qb.andWhere("m.city = :city", { city: query.city });
     if (query.q)
       qb.andWhere(
         "(m.title ILIKE :q OR m.venue ILIKE :q OR m.district ILIKE :q OR m.address ILIKE :q)",
@@ -102,7 +106,7 @@ export class MatchesService {
   }
   async detail(id: string) {
     const match = await this.db.manager.findOne(Match, {
-      where: { id },
+      where: { id, city: MARKET_CITY, hidden: false },
       relations: { host: true },
     });
     if (!match) throw new NotFoundException("Không tìm thấy kèo.");
@@ -118,7 +122,7 @@ export class MatchesService {
   }
   private async locked(manager: EntityManager, id: string) {
     const match = await manager.findOne(Match, {
-      where: { id },
+      where: { id, city: MARKET_CITY, hidden: false },
       lock: { mode: "pessimistic_write" },
     });
     if (!match) throw new NotFoundException("Không tìm thấy kèo.");
@@ -148,6 +152,7 @@ export class MatchesService {
         Match,
         manager.create(Match, {
           ...data,
+          city: MARKET_CITY,
           startsAt: new Date(data.startsAt),
           hostId: userId,
         }),
@@ -172,10 +177,20 @@ export class MatchesService {
       const match = await this.locked(manager, id);
       this.owner(match, userId);
       this.assertOpen(match);
-      await manager.update(Match, id, {
-        ...dto,
-        startsAt: new Date(dto.startsAt),
-      });
+      const startsAt = new Date(dto.startsAt);
+      await manager.update(Match, id, { ...dto, startsAt });
+      if (match.startsAt.getTime() !== startsAt.getTime()) {
+        const affected = await manager.findBy(JoinRequest, [
+          { matchId: id, status: "pending" },
+          { matchId: id, status: "accepted" },
+        ]);
+        await notifyMatch(
+          manager,
+          { ...match, title: dto.title },
+          "rescheduled",
+          affected.map((request) => request.userId),
+        );
+      }
     });
     return this.detail(id);
   }
@@ -187,6 +202,18 @@ export class MatchesService {
         throw new ConflictException("Kèo đã được đóng.");
       if (status === "completed" && match.startsAt.getTime() > Date.now())
         throw new BadRequestException("Chỉ hoàn thành kèo sau giờ bắt đầu.");
+      if (status === "cancelled") {
+        const affected = await manager.findBy(JoinRequest, [
+          { matchId: id, status: "pending" },
+          { matchId: id, status: "accepted" },
+        ]);
+        await notifyMatch(
+          manager,
+          match,
+          "cancelled",
+          affected.map((request) => request.userId),
+        );
+      }
       await manager.update(Match, id, { status });
       await manager.update(
         JoinRequest,
@@ -279,7 +306,11 @@ export class MatchesService {
     });
   }
   async requests(id: string, userId: string) {
-    const match = await this.db.manager.findOneBy(Match, { id });
+    const match = await this.db.manager.findOneBy(Match, {
+      id,
+      city: MARKET_CITY,
+      hidden: false,
+    });
     if (!match) throw new NotFoundException("Không tìm thấy kèo.");
     this.owner(match, userId);
     const requests = await this.db.manager.find(JoinRequest, {
@@ -315,18 +346,19 @@ export class MatchesService {
       if (status === "accepted")
         await this.checkSpace(manager, match, request.positionId, true);
       request.status = status;
+      await notifyMatch(manager, match, status, [request.userId]);
       return manager.save(request);
     });
   }
   async mine(userId: string) {
     const [hosted, requests] = await Promise.all([
       this.db.manager.find(Match, {
-        where: { hostId: userId },
+        where: { hostId: userId, city: MARKET_CITY },
         relations: { host: true },
         order: { startsAt: "DESC" },
       }),
       this.db.manager.find(JoinRequest, {
-        where: { userId },
+        where: { userId, match: { city: MARKET_CITY } },
         relations: { match: { host: true }, position: true },
         order: { updatedAt: "DESC" },
       }),

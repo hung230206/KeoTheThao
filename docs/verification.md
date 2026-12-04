@@ -1,4 +1,6 @@
-# Kết quả kiểm tra MVP
+# Kiểm tra bản ghép kèo ban đầu
+
+Kết quả bên dưới thuộc bản trước khi giới hạn Cần Thơ và chuyển sang tài khoản số điện thoại.
 
 Kiểm tra local ngày 27/10/2026, Windows, Node 24.15.0, npm 11.12.1, PostgreSQL 16 trong Docker.
 

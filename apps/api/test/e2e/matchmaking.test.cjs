@@ -40,6 +40,8 @@ test(
     await admin.query(`CREATE DATABASE "${database}"`);
     db = new DataSource({
       type: "postgres",
+      uuidExtension: "pgcrypto",
+      installExtensions: false,
       host: connection.host,
       port: connection.port,
       username: connection.user,
@@ -109,30 +111,29 @@ test(
       });
       return {
         status: response.status,
-        data: await response.json(),
+        data: await response.json().catch(() => null),
         cookie: response.headers.get("set-cookie")?.split(";")[0],
         cookieHeader: response.headers.get("set-cookie"),
       };
     }
-    async function register(email, name) {
+    async function register(phoneNumber, name) {
       const result = await request("/auth/register", {
         method: "POST",
-        body: { email, name, password: "TestTeam2026!" },
+        body: { phoneNumber, name, code: "123456", password: "TestTeam2026!" },
       });
       assert.equal(result.status, 201, JSON.stringify(result.data));
       return result;
     }
-    const host = await register("HOST@example.com", "Chủ kèo");
-    const a = await register("a@example.com", "Người chơi A");
-    const b = await register("b@example.com", "Người chơi B");
-    const c = await register("c@example.com", "Người chơi C");
-    const d = await register("d@example.com", "Người chơi D");
+    const host = await register("0900000100", "Chủ kèo");
+    const a = await register("0900000101", "Người chơi A");
+    const b = await register("0900000102", "Người chơi B");
+    const c = await register("0900000103", "Người chơi C");
+    const d = await register("0900000104", "Người chơi D");
     let match;
     const matchBody = (overrides) => ({
       title: "Giao lưu bóng đá cuối tuần",
       sport: "football",
       level: "all",
-      city: "TP. Hồ Chí Minh",
       district: "Bình Thạnh",
       venue: "Sân kiểm thử",
       address: "12 Nguyễn Văn A",
@@ -148,7 +149,6 @@ test(
       const {
         title,
         level,
-        city,
         district,
         venue,
         address,
@@ -160,7 +160,6 @@ test(
       return {
         title,
         level,
-        city,
         district,
         venue,
         address,
@@ -174,7 +173,7 @@ test(
     await t.test(
       "registration/login, private profile and CSRF protection",
       async () => {
-        assert.equal(host.data.email, "host@example.com");
+        assert.equal(host.data.phoneNumber, "+84900000100");
         assert.equal("passwordHash" in host.data, false);
         assert.match(host.cookieHeader, /HttpOnly/);
         assert.match(host.cookieHeader, /SameSite=Lax/);
@@ -183,8 +182,9 @@ test(
             await request("/auth/register", {
               method: "POST",
               body: {
-                email: "host@example.com",
+                phoneNumber: "0900000100",
                 name: "Trùng",
+                code: "123456",
                 password: "TestTeam2026!",
               },
             })
@@ -195,7 +195,7 @@ test(
           (
             await request("/auth/login", {
               method: "POST",
-              body: { email: "host@example.com", password: "wrong-password" },
+              body: { phoneNumber: "0900000100", password: "wrong-password" },
             })
           ).status,
           401,
@@ -204,7 +204,7 @@ test(
           (
             await request("/auth/login", {
               method: "POST",
-              body: { email: "host@example.com", password: "TestTeam2026!" },
+              body: { phoneNumber: "0900000100", password: "TestTeam2026!" },
             })
           ).status,
           200,
@@ -223,7 +223,6 @@ test(
           cookie: a.cookie,
           body: {
             name: "Cầu thủ A",
-            city: "Hà Nội",
             bio: "Thủ môn",
             sports: ["football"],
           },
@@ -247,10 +246,27 @@ test(
           ).status,
           403,
         );
+        const temporary = await request("/auth/login", {
+          method: "POST",
+          body: { phoneNumber: "+84900000102", password: "TestTeam2026!" },
+        });
+        assert.equal(temporary.status, 200);
         assert.match(
-          (await request("/auth/logout", { method: "POST", cookie: b.cookie }))
-            .cookieHeader,
+          (
+            await request("/auth/logout", {
+              method: "POST",
+              cookie: temporary.cookie,
+            })
+          ).cookieHeader,
           /Expires=Thu, 01 Jan 1970/,
+        );
+        assert.equal(
+          (await request("/auth/me", { cookie: temporary.cookie })).status,
+          401,
+        );
+        assert.equal(
+          (await request("/auth/me", { cookie: b.cookie })).status,
+          200,
         );
       },
     );
@@ -304,10 +320,10 @@ test(
         match = created.data;
         assert.equal(match.playerCount, 1);
         assert.equal(match.spotsLeft, 2);
-        assert.equal("email" in match.host, false);
+        assert.equal("phoneNumber" in match.host, false);
         assert.equal("passwordHash" in match.host, false);
         const found = await request(
-          "/matches?sport=football&q=cu%E1%BB%91i&city=TP.%20H%E1%BB%93%20Ch%C3%AD%20Minh&limit=1",
+          "/matches?sport=football&q=cu%E1%BB%91i&limit=1",
         );
         assert.equal(found.status, 200);
         assert.equal(found.data.total, 1);
@@ -369,7 +385,7 @@ test(
         });
         assert.equal(pending.data.length, 1);
         assert.equal(pending.data[0].message, "Cho mình một suất!");
-        assert.equal("email" in pending.data[0].user, false);
+        assert.equal("phoneNumber" in pending.data[0].user, false);
         assert.equal(
           (
             await request(`/matches/${match.id}/requests/${joined.data.id}`, {
@@ -650,11 +666,167 @@ test(
       },
     );
     await t.test(
+      "OTP and password reset revoke existing sessions",
+      async () => {
+        const phoneNumber = "0900000199";
+        assert.equal(
+          (
+            await request("/auth/code", {
+              method: "POST",
+              body: { phoneNumber },
+            })
+          ).status,
+          200,
+        );
+        const options = {
+          method: "POST",
+          body: {
+            phoneNumber,
+            name: "Kiểm thử OTP",
+            password: "TestTeam2026!",
+            code: "654321",
+          },
+        };
+        assert.equal((await request("/auth/register", options)).status, 400);
+        const account = await register(phoneNumber, options.body.name);
+        const password = "NewTestTeam2026!";
+        assert.equal(
+          (
+            await request("/auth/reset", {
+              method: "POST",
+              body: { phoneNumber, code: "123456", password },
+            })
+          ).status,
+          200,
+        );
+        assert.equal(
+          (await request("/auth/me", { cookie: account.cookie })).status,
+          401,
+        );
+        assert.equal(
+          (
+            await request("/auth/login", {
+              method: "POST",
+              body: { phoneNumber, password },
+            })
+          ).status,
+          200,
+        );
+      },
+    );
+    await t.test("Cần Thơ scope, notifications and moderation", async () => {
+      const created = await request("/matches", {
+        cookie: host.cookie,
+        method: "POST",
+        body: matchBody({ title: "Kèo kiểm thử thông báo" }),
+      });
+      assert.equal(created.status, 201);
+      assert.equal(created.data.city, "Cần Thơ");
+      const id = created.data.id;
+      const path = "/matches/" + id;
+      await db.query("UPDATE matches SET city = 'Hà Nội' WHERE id = $1", [id]);
+      assert.equal((await request(path)).status, 404);
+      assert.equal(
+        (await request("/matches?q=kiểm thử thông báo")).data.total,
+        0,
+      );
+      await db.query("UPDATE matches SET city = 'Cần Thơ' WHERE id = $1", [id]);
+      const joined = await request(path + "/requests", {
+        cookie: a.cookie,
+        method: "POST",
+        body: {},
+      });
+      assert.equal(joined.status, 201);
+      const revised = editBody(created.data);
+      revised.startsAt = new Date(Date.now() + 172800000).toISOString();
+      assert.equal(
+        (
+          await request(path, {
+            method: "PATCH",
+            cookie: host.cookie,
+            body: revised,
+          })
+        ).status,
+        200,
+      );
+      assert.equal(
+        (
+          await request(path + "/requests/" + joined.data.id, {
+            method: "PATCH",
+            cookie: host.cookie,
+            body: { status: "accepted" },
+          })
+        ).status,
+        200,
+      );
+      const inbox = await request("/notifications", { cookie: a.cookie });
+      const notices = inbox.data.filter((notice) => notice.matchId === id);
+      assert.deepEqual(
+        new Set(notices.map((notice) => notice.event)),
+        new Set(["accepted", "rescheduled"]),
+      );
+      const read = "/notifications/" + notices[0].id + "/read";
+      await request(read, { method: "PATCH", cookie: b.cookie });
+      assert.equal(
+        (await request("/notifications", { cookie: a.cookie })).data.find(
+          (notice) => notice.id === notices[0].id,
+        ).readAt,
+        null,
+      );
+      assert.equal(
+        (await request(read, { method: "PATCH", cookie: a.cookie })).status,
+        204,
+      );
+      assert.ok(
+        (await request("/notifications", { cookie: a.cookie })).data.find(
+          (notice) => notice.id === notices[0].id,
+        ).readAt,
+      );
+      assert.equal(
+        (
+          await request(path + "/report", {
+            method: "POST",
+            cookie: a.cookie,
+            body: { reason: "Địa điểm cần xác minh." },
+          })
+        ).status,
+        204,
+      );
+      assert.equal(
+        (await request("/moderation/reports", { cookie: a.cookie })).status,
+        403,
+      );
+      await db.query("UPDATE users SET moderator = true WHERE id = $1", [
+        host.data.id,
+      ]);
+      const reviews = await request("/moderation/reports", {
+        cookie: host.cookie,
+      });
+      const report = reviews.data.find((item) => item.matchId === id);
+      assert.ok(report);
+      assert.equal(
+        (
+          await request("/moderation/reports/" + report.id, {
+            method: "PATCH",
+            cookie: host.cookie,
+            body: { status: "hidden" },
+          })
+        ).status,
+        204,
+      );
+      assert.equal((await request(path)).status, 404);
+      assert.ok(
+        (await request("/notifications", { cookie: a.cookie })).data.some(
+          (notice) => notice.matchId === id && notice.event === "moderated",
+        ),
+      );
+    });
+    await t.test(
       "login throttling also covers route casing and trailing slashes",
       async () => {
         const options = {
           method: "POST",
-          body: { email: "host@example.com", password: "wrong-password" },
+          body: { phoneNumber: "0900000100", password: "wrong-password" },
         };
         assert.equal((await request("/AUTH/login/", options)).status, 401);
         let last;
@@ -666,6 +838,9 @@ test(
     await t.test(
       "migrations can be reverted and reapplied in the isolated test database",
       async () => {
+        await db.query(
+          "UPDATE users SET email = id::text || '@test.invalid' WHERE email IS NULL",
+        );
         for (let i = 0; i < db.migrations.length; i++)
           await db.undoLastMigration();
         assert.equal(

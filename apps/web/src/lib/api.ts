@@ -17,14 +17,6 @@ export const levels = {
   intermediate: "Trung bình",
   advanced: "Nâng cao",
 };
-export const cities = [
-  "TP. Hồ Chí Minh",
-  "Hà Nội",
-  "Đà Nẵng",
-  "Cần Thơ",
-  "Hải Phòng",
-  "Bình Dương",
-];
 export type SportId = (typeof sports)[number]["id"];
 export type Level = keyof typeof levels;
 export type User = {
@@ -32,7 +24,8 @@ export type User = {
   name: string;
   city: string;
   sports: string[];
-  email?: string;
+  phoneNumber?: string;
+  moderator?: boolean;
   bio?: string;
 };
 export type Position = {

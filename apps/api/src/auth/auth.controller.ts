@@ -5,11 +5,18 @@ import {
   HttpCode,
   Patch,
   Post,
+  Req,
   Res,
   UseGuards,
 } from "@nestjs/common";
-import type { Response } from "express";
-import { LoginDto, ProfileDto, RegisterDto } from "../domain/dto";
+import type { Request, Response } from "express";
+import {
+  LoginDto,
+  PhoneDto,
+  ProfileDto,
+  RegisterDto,
+  ResetPasswordDto,
+} from "../domain/dto";
 import { AuthGuard, CurrentUser } from "./auth";
 import { AuthService } from "./auth.service";
 
@@ -22,7 +29,21 @@ const cookieOptions = () => ({
 
 @Controller("auth")
 export class AuthController {
-  constructor(private readonly auth: AuthService) {}
+  constructor(
+    private readonly auth: AuthService,
+    private readonly guard: AuthGuard,
+  ) {}
+  @Post("code")
+  @HttpCode(200)
+  sendCode(@Body() dto: PhoneDto) {
+    return this.auth.sendCode(dto.phoneNumber);
+  }
+
+  @Post("reset")
+  @HttpCode(200)
+  reset(@Body() dto: ResetPasswordDto) {
+    return this.auth.resetPassword(dto);
+  }
   @Post("register")
   async register(
     @Body() dto: RegisterDto,
@@ -50,7 +71,11 @@ export class AuthController {
   }
   @Post("logout")
   @HttpCode(200)
-  logout(@Res({ passthrough: true }) response: Response) {
+  async logout(
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    await this.auth.logout((await this.guard.identity(request))?.jti);
     response.clearCookie("kt_session", cookieOptions());
     return { message: "Đã đăng xuất." };
   }
