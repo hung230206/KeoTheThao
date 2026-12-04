@@ -33,6 +33,7 @@ POST `/matches` ví dụ:
 {
   "title": "Bóng đá sau giờ làm",
   "sport": "football",
+  "pitchSize": 5,
   "level": "all",
   "district": "Bình Thạnh",
   "venue": "Sân thể thao",
@@ -46,7 +47,7 @@ POST `/matches` ví dụ:
 }
 ```
 
-PATCH `/matches/:id` nhận các trường trên trừ `sport`, `capacity`, `positions` (phải bỏ 3 trường đó). `startsAt` luôn cần ở tương lai. Sức chứa 2..100; thời lượng 30..360 phút; phí nguyên 0..10.000.000 VNĐ. ID dùng UUID. Không nhận các trường ngoài DTO.
+PATCH `/matches/:id` nhận các trường trên trừ `sport`, `capacity`, `positions` (phải bỏ 3 trường đó). Kèo bóng đá mới cần `pitchSize` bằng `5` hoặc `7`. Các môn khác bỏ trường này. Kèo bóng đá cũ có thể chưa có loại sân. `startsAt` luôn cần ở tương lai. Sức chứa 2..100; thời lượng 30..360 phút; phí nguyên 0..10.000.000 VNĐ. ID dùng UUID. Không nhận các trường ngoài DTO.
 
 Mã lỗi: 400 dữ liệu không hợp lệ; 401 chưa đăng nhập; 403 thiếu quyền/Origin/header; 404 không tìm thấy; 409 yêu cầu trùng, hết chỗ, quota đầy hoặc trạng thái không cho phép; 429 vượt 30 lần đăng ký/đăng nhập trong 1 phút/IP/tiến trình.
 
@@ -55,6 +56,9 @@ Hồ sơ công khai chỉ có id, tên, thành phố, môn yêu thích. Số đi
 API cố định thành phố Cần Thơ. Client không gửi thành phố khi tìm, tạo, sửa kèo hoặc sửa hồ sơ.
 
 - `GET /notifications`, `PATCH /notifications/:id/read` đọc hộp thông báo và đánh dấu đã đọc cho chính tài khoản.
+- Mỗi tài khoản có tối đa 3 yêu cầu chờ. Sau 60 phút chưa được phản hồi, người gửi có thể rút. API trả `withdrawAvailableAt` cho yêu cầu đang chờ.
+- `GET /matches/:id/contact` trả số điện thoại chủ kèo cho thành viên đã đăng nhập.
+- `GET /matches/:id/ratings` trả đánh giá đã gửi của tài khoản. `POST /matches/:id/ratings` nhận `{targetId,score}` với điểm từ 1 đến 5. Chỉ các thành viên khác nhau trong đội hình của kèo hoàn thành mới được đánh giá, một lượt cho mỗi cặp người và mỗi kèo.
 - `POST /matches/:id/report` nhận `{reason}` của thành viên.
 - `GET /moderation/reports`, `PATCH /moderation/reports/:id` là API quản trị. Quyết định dùng `{status:"dismissed"|"hidden"}`.
 - `GET /ready` kiểm tra khả năng truy cập database và migration vận hành.

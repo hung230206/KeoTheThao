@@ -19,6 +19,7 @@ import type { RequestStatus } from "./constants";
 @Unique("join_requests_matchId_userId_key", ["matchId", "userId"])
 @Index("requests_match_status", ["matchId", "status"])
 @Index("requests_user", ["userId"])
+@Index("requests_pending_user", ["userId"], { where: "status = 'pending'" })
 @Check(
   "join_requests_status_check",
   "status IN ('pending','accepted','rejected','cancelled')",

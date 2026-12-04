@@ -4,7 +4,7 @@ import { Match } from "../domain/match.entity";
 import { MatchPositionRequirement } from "../domain/match-position-requirement.entity";
 import { JoinRequest } from "../domain/join-request.entity";
 import { hashPassword } from "../auth/password";
-import { MARKET_CITY, type Sport } from "../domain/constants";
+import { MARKET_CITY, type PitchSize, type Sport } from "../domain/constants";
 
 async function seed() {
   if (process.env.NODE_ENV === "production")
@@ -63,6 +63,7 @@ async function seed() {
       const games: {
         title: string;
         sport: Sport;
+        pitchSize?: PitchSize;
         venue: string;
         district: string;
         address: string;
@@ -73,6 +74,7 @@ async function seed() {
         {
           title: "Tan làm, ra sân! Bóng đá 5 người",
           sport: "football",
+          pitchSize: 5,
           venue: "Sân demo Cần Thơ",
           district: "Ninh Kiều",
           address: "Địa điểm minh họa tại Cần Thơ",
@@ -139,6 +141,7 @@ async function seed() {
         {
           title: "Bóng đá 7 người tối thứ sáu",
           sport: "football",
+          pitchSize: 7,
           venue: "Sân demo Cần Thơ",
           district: "Ninh Kiều",
           address: "Địa điểm minh họa tại Cần Thơ",

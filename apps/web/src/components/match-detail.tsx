@@ -15,6 +15,7 @@ import {
   type User,
 } from "../lib/api";
 import { Icon, SportIcon } from "./icons";
+import { HostContact, MatchRating, Reputation } from "./match-reputation";
 import { ReportMatch } from "./community";
 import { useNow } from "../lib/use-now";
 
@@ -36,6 +37,7 @@ export function MatchDetail({
   const [match, setMatch] = useState(initial);
   const [statusOverride, setStatus] = useState<JoinRequest["status"]>();
   const status = statusOverride ?? ownRequest?.status;
+  const [newWithdrawTime, setNewWithdrawTime] = useState<string | null>(null);
   const [requests, setRequests] = useState<HostRequest[]>([]);
   const [positionId, setPositionId] = useState("");
   const [note, setNote] = useState("");
@@ -47,6 +49,8 @@ export function MatchDetail({
   >(null);
   const isHost = match.hostId === user?.id;
   const now = useNow();
+  const withdrawTime = newWithdrawTime ?? ownRequest?.withdrawAvailableAt;
+  const canWithdraw = !!withdrawTime && new Date(withdrawTime).getTime() <= now;
   const isOpen =
     match.status === "open" && new Date(match.startsAt).getTime() > now;
   const generalSlots =
@@ -81,14 +85,18 @@ export function MatchDetail({
     setBusy(true);
     setError("");
     try {
-      await api(path, {
+      const result = await api<{ withdrawAvailableAt?: string }>(path, {
         method,
         ...(body ? { body: JSON.stringify(body) } : {}),
       });
       setMatch(await api<Match>(`/matches/${match.id}`));
       if (isHost)
         setRequests(await api<HostRequest[]>(`/matches/${match.id}/requests`));
-      if (nextStatus) setStatus(nextStatus);
+      if (nextStatus) {
+        if (nextStatus === "pending")
+          setNewWithdrawTime(result.withdrawAvailableAt ?? null);
+        setStatus(nextStatus);
+      }
       setConfirm(null);
       onChanged();
     } catch (err) {
@@ -128,7 +136,10 @@ export function MatchDetail({
         <SportIcon sport={match.sport} size={58} />
         <div>
           <span className="sport-label">{info.name}</span>
-          <p>{levels[match.level]}</p>
+          <p>
+            {levels[match.level]}
+            {match.pitchSize && ` · Sân ${match.pitchSize} người`}
+          </p>
         </div>
         <span className={`badge ${match.status === "open" ? "light" : ""}`}>
           {match.status === "cancelled"
@@ -187,7 +198,11 @@ export function MatchDetail({
           <span>
             <strong>{match.host.name}</strong>
             <small>Chủ kèo · {match.host.city}</small>
+            <Reputation user={match.host} />
           </span>
+          {user && !isHost && (
+            <HostContact key={match.id + user.id} matchId={match.id} />
+          )}
         </div>
       </section>
       {!!match.positions.length && (
@@ -217,11 +232,28 @@ export function MatchDetail({
               <span>
                 {p.name}
                 {p.id === match.hostId && <small>Chủ kèo</small>}
+                {p.id !== match.hostId && <Reputation user={p} />}
               </span>
             </div>
           ))}
         </div>
       </section>
+      {user &&
+        match.status === "completed" &&
+        match.participants.some((p) => p.id === user.id) &&
+        match.participants.length > 1 && (
+          <MatchRating
+            key={match.id + user.id}
+            matchId={match.id}
+            teammates={match.participants.filter((p) => p.id !== user.id)}
+            onRated={() => {
+              api<Match>(`/matches/${match.id}`)
+                .then(setMatch)
+                .catch(() => {});
+              onChanged();
+            }}
+          />
+        )}
       {error && (
         <p className="error" role="alert">
           {error}
@@ -256,6 +288,7 @@ export function MatchDetail({
               <span className="avatar small">{initials(r.user.name)}</span>
               <div className="request-content">
                 <strong>{r.user.name}</strong>
+                <Reputation user={r.user} />
                 <small>
                   {r.position?.name ?? "Vị trí tự do"} ·{" "}
                   {requestLabels[r.status]}
@@ -319,11 +352,8 @@ export function MatchDetail({
             <Icon name="arrow" size={18} />
           </button>
         </div>
-      ) : !isOpen ? (
-        <div className="notice">
-          Kèo đã đóng hoặc đã bắt đầu. Hẹn bạn ở trận tiếp theo!
-        </div>
-      ) : status === "accepted" || status === "pending" ? (
+      ) : (status === "accepted" && isOpen) ||
+        (status === "pending" && match.status === "open") ? (
         <div className="join-panel">
           <div className="notice success">
             <Icon name="check" />
@@ -333,11 +363,22 @@ export function MatchDetail({
           </div>
           <button
             className="text-button danger"
-            disabled={busy}
+            disabled={busy || (status === "pending" && !canWithdraw)}
             onClick={() => setConfirm("withdraw")}
           >
             {status === "accepted" ? "Rời kèo" : "Rút yêu cầu"}
           </button>
+          {status === "pending" && !canWithdraw && (
+            <p className="field-help">
+              {withdrawTime
+                ? `Có thể rút từ ${timeLabel(withdrawTime)}, ${dateLabel(withdrawTime)} nếu chủ kèo chưa phản hồi.`
+                : "Có thể rút yêu cầu sau 60 phút nếu chủ kèo chưa phản hồi."}
+            </p>
+          )}
+        </div>
+      ) : !isOpen ? (
+        <div className="notice">
+          Kèo đã đóng hoặc đã bắt đầu. Hẹn bạn ở trận tiếp theo!
         </div>
       ) : match.spotsLeft <= 0 ? (
         <div className="notice">
@@ -401,7 +442,7 @@ export function MatchDetail({
             <Icon name="arrow" size={18} />
           </button>
           <p className="field-help">
-            Chủ kèo sẽ duyệt yêu cầu. Gửi yêu cầu chưa giữ chỗ cho bạn.
+            Chủ kèo sẽ duyệt yêu cầu. Bạn có thể có tối đa 3 yêu cầu đang chờ.
           </p>
         </form>
       )}

@@ -73,6 +73,7 @@ export function MatchCard({
           </span>
         </p>
         <div className="card-level">
+          {match.pitchSize && <span>Sân {match.pitchSize} người</span>}
           <span>{levels[match.level]}</span>
           <span>{match.durationMinutes} phút</span>
         </div>

@@ -26,6 +26,7 @@ export type User = {
   sports: string[];
   phoneNumber?: string;
   moderator?: boolean;
+  reputation?: { average: number; count: number } | null;
   bio?: string;
 };
 export type Position = {
@@ -40,6 +41,7 @@ export type Match = {
   host: User;
   title: string;
   sport: SportId;
+  pitchSize: 5 | 7 | null;
   level: Level;
   city: string;
   district: string;
@@ -64,6 +66,7 @@ export type JoinRequest = {
   message: string;
   positionId: string | null;
   position: string | null;
+  withdrawAvailableAt: string | null;
   match: Match;
 };
 export type HostRequest = {

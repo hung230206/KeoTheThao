@@ -133,6 +133,7 @@ test(
     const matchBody = (overrides) => ({
       title: "Giao lưu bóng đá cuối tuần",
       sport: "football",
+      pitchSize: 5,
       level: "all",
       district: "Bình Thạnh",
       venue: "Sân kiểm thử",
@@ -318,6 +319,7 @@ test(
         });
         assert.equal(created.status, 201, JSON.stringify(created.data));
         match = created.data;
+        assert.equal(match.pitchSize, 5);
         assert.equal(match.playerCount, 1);
         assert.equal(match.spotsLeft, 2);
         assert.equal("phoneNumber" in match.host, false);
@@ -333,6 +335,45 @@ test(
         assert.equal((await request("/matches?limit=1000")).status, 400);
         assert.equal((await request("/matches/not-a-uuid")).status, 400);
         assert.equal((await request(`/matches/${randomUUID()}`)).status, 404);
+      },
+    );
+    await t.test(
+      "football pitch sizes are validated and persist across edits",
+      async () => {
+        const post = (body) =>
+          request("/matches", { method: "POST", cookie: host.cookie, body });
+        assert.equal(
+          (await post(matchBody({ pitchSize: undefined }))).status,
+          400,
+        );
+        assert.equal((await post(matchBody({ pitchSize: 6 }))).status, 400);
+        assert.equal(
+          (await post(matchBody({ sport: "badminton", pitchSize: 5 }))).status,
+          400,
+        );
+        const badminton = await post(
+          matchBody({ sport: "badminton", pitchSize: undefined }),
+        );
+        assert.equal(badminton.status, 201);
+        assert.equal(badminton.data.pitchSize, null);
+        const path = "/matches/" + match.id;
+        const updated = await request(path, {
+          method: "PATCH",
+          cookie: host.cookie,
+          body: { ...editBody(match), pitchSize: 7 },
+        });
+        assert.equal(updated.status, 200);
+        assert.equal((await request(path)).data.pitchSize, 7);
+        assert.equal(
+          (
+            await request("/matches/" + badminton.data.id, {
+              method: "PATCH",
+              cookie: host.cookie,
+              body: { ...editBody(badminton.data), pitchSize: 7 },
+            })
+          ).status,
+          400,
+        );
       },
     );
     await t.test(
@@ -821,6 +862,114 @@ test(
         ),
       );
     });
+    await t.test(
+      "three concurrent pending requests, timed withdrawal, private contact and reputation",
+      async () => {
+        const player = await register("0900000130", "Người chơi uy tín");
+        const create = async (index) => {
+          const result = await request("/matches", {
+            method: "POST",
+            cookie: host.cookie,
+            body: matchBody({ title: "Kèo giới hạn chờ " + index }),
+          });
+          assert.equal(result.status, 201);
+          return "/matches/" + result.data.id;
+        };
+        const paths = await Promise.all([1, 2, 3, 4].map(create));
+        const join = (path) =>
+          request(path + "/requests", {
+            method: "POST",
+            cookie: player.cookie,
+            body: {},
+          });
+        const results = await Promise.all(paths.map(join));
+        assert.deepEqual(
+          results.map((result) => result.status).sort(),
+          [201, 201, 201, 409],
+        );
+        const index = results.findIndex((result) => result.status === 201);
+        const blocked = results.findIndex((result) => result.status === 409);
+        const path = paths[index];
+        const requestId = results[index].data.id;
+        assert.ok(
+          new Date(results[index].data.withdrawAvailableAt).getTime() >
+            Date.now(),
+        );
+        const withdraw = () =>
+          request(path + "/requests/me", {
+            method: "DELETE",
+            cookie: player.cookie,
+          });
+        assert.equal((await withdraw()).status, 409);
+        await db.query(
+          "UPDATE join_requests SET \"updatedAt\" = now() - interval '61 minutes' WHERE id = $1",
+          [requestId],
+        );
+        assert.equal((await withdraw()).status, 200);
+        const retry = await join(path);
+        assert.equal(retry.status, 201);
+        assert.ok(
+          new Date(retry.data.withdrawAvailableAt).getTime() > Date.now(),
+        );
+        assert.equal((await withdraw()).status, 409);
+        assert.equal((await join(paths[blocked])).status, 409);
+        assert.equal((await request(path + "/contact")).status, 401);
+        assert.equal(
+          (await request(path + "/contact", { cookie: player.cookie })).data
+            .phoneNumber,
+          "+84900000100",
+        );
+        assert.equal("phoneNumber" in (await request(path)).data.host, false);
+        const rate = (cookie, targetId, score) =>
+          request(path + "/ratings", {
+            method: "POST",
+            cookie,
+            body: { targetId, score },
+          });
+        assert.equal((await rate(player.cookie, host.data.id, 4)).status, 409);
+        assert.equal(
+          (
+            await request(path + "/requests/" + requestId, {
+              method: "PATCH",
+              cookie: host.cookie,
+              body: { status: "accepted" },
+            })
+          ).status,
+          200,
+        );
+        assert.equal((await join(paths[blocked])).status, 201);
+        await db.query(
+          "UPDATE matches SET \"startsAt\" = now() - interval '2 hours' WHERE id = $1",
+          [path.split("/").at(-1)],
+        );
+        assert.equal(
+          (
+            await request(path + "/status", {
+              method: "PATCH",
+              cookie: host.cookie,
+              body: { status: "completed" },
+            })
+          ).status,
+          200,
+        );
+        assert.equal(
+          (await rate(player.cookie, player.data.id, 5)).status,
+          400,
+        );
+        assert.equal((await rate(b.cookie, host.data.id, 1)).status, 403);
+        assert.equal((await rate(player.cookie, host.data.id, 6)).status, 400);
+        assert.equal((await rate(player.cookie, host.data.id, 4)).status, 201);
+        assert.equal((await rate(player.cookie, host.data.id, 2)).status, 409);
+        assert.equal((await rate(host.cookie, player.data.id, 5)).status, 201);
+        const detail = await request(path);
+        assert.deepEqual(detail.data.host.reputation, { average: 4, count: 1 });
+        assert.deepEqual(
+          detail.data.participants.find((user) => user.id === player.data.id)
+            .reputation,
+          { average: 5, count: 1 },
+        );
+      },
+    );
     await t.test(
       "login throttling also covers route casing and trailing slashes",
       async () => {

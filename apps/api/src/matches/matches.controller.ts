@@ -17,6 +17,7 @@ import {
   JoinDto,
   ListMatchesDto,
   MatchDto,
+  RatingDto,
   StatusDto,
 } from "../domain/dto";
 import { MatchesService } from "./matches.service";
@@ -29,6 +30,24 @@ export class MatchesController {
   }
   @Get("mine") @UseGuards(AuthGuard) mine(@CurrentUser() userId: string) {
     return this.matches.mine(userId);
+  }
+  @Get(":id/contact") @UseGuards(AuthGuard) contact(
+    @Param("id", ParseUUIDPipe) id: string,
+  ) {
+    return this.matches.contact(id);
+  }
+  @Get(":id/ratings") @UseGuards(AuthGuard) ratings(
+    @Param("id", ParseUUIDPipe) id: string,
+    @CurrentUser() userId: string,
+  ) {
+    return this.matches.ratings(id, userId);
+  }
+  @Post(":id/ratings") @UseGuards(AuthGuard) rate(
+    @Param("id", ParseUUIDPipe) id: string,
+    @CurrentUser() userId: string,
+    @Body() dto: RatingDto,
+  ) {
+    return this.matches.rate(id, userId, dto);
   }
   @Get(":id") detail(@Param("id", ParseUUIDPipe) id: string) {
     return this.matches.detail(id);

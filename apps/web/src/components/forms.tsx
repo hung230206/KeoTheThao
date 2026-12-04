@@ -1,6 +1,13 @@
 "use client";
 import { useState, type FormEvent } from "react";
-import { api, levels, sports, type Match, type User } from "../lib/api";
+import {
+  api,
+  levels,
+  sports,
+  type Match,
+  type SportId,
+  type User,
+} from "../lib/api";
 import { Icon } from "./icons";
 
 const message = (error: unknown) =>
@@ -185,6 +192,7 @@ export function MatchForm({
   >([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [sport, setSport] = useState<SportId>(initial?.sport ?? "football");
   const [tomorrow] = useState(() => {
     const date = new Date(Date.now() + 86400000);
     date.setHours(19, 0, 0, 0);
@@ -197,6 +205,7 @@ export function MatchForm({
     const data = Object.fromEntries(new FormData(e.currentTarget));
     const payload = {
       ...data,
+      ...(data.pitchSize ? { pitchSize: Number(data.pitchSize) } : {}),
       startsAt: new Date(data.startsAt as string).toISOString(),
       durationMinutes: Number(data.durationMinutes),
       fee: Number(data.fee),
@@ -232,12 +241,32 @@ export function MatchForm({
         {!initial && (
           <label>
             Môn thể thao
-            <select name="sport">
+            <select
+              name="sport"
+              value={sport}
+              onChange={(event) => setSport(event.target.value as SportId)}
+            >
               {sports.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.name}
                 </option>
               ))}
+            </select>
+          </label>
+        )}
+        {sport === "football" && (
+          <label>
+            Loại sân bóng đá
+            <select
+              name="pitchSize"
+              defaultValue={initial?.pitchSize ?? ""}
+              required
+            >
+              <option value="" disabled>
+                Chọn loại sân
+              </option>
+              <option value="5">Sân 5 người</option>
+              <option value="7">Sân 7 người</option>
             </select>
           </label>
         )}
@@ -411,6 +440,9 @@ export function MatchForm({
           rows={4}
         />
       </label>
+      <p className="field-help">
+        Thành viên đã đăng nhập có thể xem số điện thoại chủ kèo để liên hệ.
+      </p>
       <p className="field-help">
         Chi phí chỉ để tham khảo và được thanh toán trực tiếp. Ứng dụng chưa thu
         tiền hoặc đặt sân thay bạn.

@@ -14,9 +14,17 @@ import {
   MaxLength,
   Min,
   MinLength,
+  ValidateIf,
   ValidateNested,
 } from "class-validator";
-import { LEVELS, SPORTS, type Level, type Sport } from "./constants";
+import {
+  LEVELS,
+  PITCH_SIZES,
+  SPORTS,
+  type Level,
+  type PitchSize,
+  type Sport,
+} from "./constants";
 
 const trim = ({ value }: { value: unknown }) =>
   typeof value === "string" ? value.trim() : value;
@@ -58,6 +66,9 @@ export class PositionDto {
 export class MatchDto {
   @Transform(trim) @IsString() @MinLength(5) @MaxLength(120) title: string;
   @IsIn(SPORTS) sport: Sport;
+  @ValidateIf((_dto: unknown, value: unknown) => value !== undefined)
+  @IsIn(PITCH_SIZES, { message: "Chọn sân bóng đá 5 hoặc 7 người." })
+  pitchSize?: PitchSize;
   @IsIn(LEVELS) level: Level;
   @Transform(trim) @IsString() @MinLength(2) @MaxLength(80) district: string;
   @Transform(trim) @IsString() @MinLength(2) @MaxLength(160) venue: string;
@@ -75,6 +86,9 @@ export class MatchDto {
 }
 export class EditMatchDto {
   @Transform(trim) @IsString() @MinLength(5) @MaxLength(120) title: string;
+  @ValidateIf((_dto: unknown, value: unknown) => value !== undefined)
+  @IsIn(PITCH_SIZES, { message: "Chọn sân bóng đá 5 hoặc 7 người." })
+  pitchSize?: PitchSize;
   @IsIn(LEVELS) level: Level;
   @Transform(trim) @IsString() @MinLength(2) @MaxLength(80) district: string;
   @Transform(trim) @IsString() @MinLength(2) @MaxLength(160) venue: string;
@@ -87,6 +101,10 @@ export class EditMatchDto {
 export class JoinDto {
   @IsOptional() @IsUUID() positionId?: string;
   @IsOptional() @Transform(trim) @IsString() @MaxLength(500) message?: string;
+}
+export class RatingDto {
+  @IsUUID() targetId: string;
+  @IsInt() @Min(1) @Max(5) score: number;
 }
 export class DecisionDto {
   @IsIn(["accepted", "rejected"]) status: "accepted" | "rejected";
