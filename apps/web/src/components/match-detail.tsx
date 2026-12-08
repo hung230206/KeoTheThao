@@ -1,5 +1,6 @@
 "use client";
-import { useEffect, useState } from "react";
+import Link from "next/link";
+import { useCallback, useEffect, useState } from "react";
 import {
   api,
   dateLabel,
@@ -12,8 +13,17 @@ import {
   type HostRequest,
   type JoinRequest,
   type Match,
+  type OwnJoinRequest,
   type User,
 } from "../lib/api";
+import {
+  getAcceptedCount,
+  getMatchTimeBoundaries,
+  getMatchTimeStatus,
+  getRecruitmentCount,
+  matchTimeStatusLabels,
+  validateVietnamPhone,
+} from "../lib/match-time";
 import { Icon, SportIcon } from "./icons";
 import { HostContact, MatchRating, Reputation } from "./match-reputation";
 import { ReportMatch } from "./community";
@@ -23,6 +33,7 @@ export function MatchDetail({
   initial,
   user,
   ownRequest,
+  shareBasePath,
   onLogin,
   onChanged,
   onEdit,
@@ -30,17 +41,20 @@ export function MatchDetail({
   initial: Match;
   user: User | null;
   ownRequest?: JoinRequest;
+  shareBasePath?: string;
   onLogin: () => void;
   onChanged: () => void;
   onEdit: (match: Match) => void;
 }) {
   const [match, setMatch] = useState(initial);
+  const [ownDetail, setOwnDetail] = useState<OwnJoinRequest | null>(null);
   const [statusOverride, setStatus] = useState<JoinRequest["status"]>();
-  const status = statusOverride ?? ownRequest?.status;
-  const [newWithdrawTime, setNewWithdrawTime] = useState<string | null>(null);
+  const status = statusOverride ?? ownDetail?.status ?? ownRequest?.status;
   const [requests, setRequests] = useState<HostRequest[]>([]);
   const [positionId, setPositionId] = useState("");
   const [note, setNote] = useState("");
+  const [contactPhone, setContactPhone] = useState(user?.phoneNumber ?? "");
+  const [phoneTouched, setPhoneTouched] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [shared, setShared] = useState(false);
@@ -48,34 +62,82 @@ export function MatchDetail({
     "cancelled" | "completed" | "withdraw" | null
   >(null);
   const isHost = match.hostId === user?.id;
-  const now = useNow();
-  const withdrawTime = newWithdrawTime ?? ownRequest?.withdrawAvailableAt;
-  const canWithdraw = !!withdrawTime && new Date(withdrawTime).getTime() <= now;
+  const now = useNow(getMatchTimeBoundaries(match));
+  const timeStatus = getMatchTimeStatus(match, now);
   const isOpen =
     match.status === "open" && new Date(match.startsAt).getTime() > now;
+  const recruitmentCount = getRecruitmentCount(match);
+  const acceptedCount = getAcceptedCount(match);
   const generalSlots =
-    match.capacity -
-    1 -
-    match.positions.reduce((sum, p) => sum + p.quantity, 0);
+    recruitmentCount - match.positions.reduce((sum, p) => sum + p.quantity, 0);
   const allocatedFilled = match.positions.reduce((sum, p) => sum + p.filled, 0);
   const generalLeft = Math.max(
     0,
-    generalSlots - (match.playerCount - 1 - allocatedFilled),
+    generalSlots - (acceptedCount - allocatedFilled),
   );
+  const baseSharePath =
+    shareBasePath ?? (match.matchType === "teammate" ? "/tim-dong-doi" : "/");
+
+  const syncDetail = useCallback(async () => {
+    const fresh = await api<Match>(`/matches/${initial.id}`);
+    setMatch(fresh);
+    if (isHost) {
+      setRequests(await api<HostRequest[]>(`/matches/${initial.id}/requests`));
+    } else if (user) {
+      try {
+        const mineReq = await api<OwnJoinRequest>(
+          `/matches/${initial.id}/requests/me`,
+        );
+        setOwnDetail(mineReq);
+        setStatus(mineReq.status);
+        if (!phoneTouched && mineReq.contactPhone) {
+          setContactPhone(mineReq.contactPhone);
+        }
+      } catch {
+        setOwnDetail(null);
+      }
+    }
+  }, [initial.id, isHost, user, phoneTouched]);
+
   useEffect(() => {
-    if (!isHost) return;
+    if (!user) return;
     let active = true;
-    api<HostRequest[]>(`/matches/${initial.id}/requests`)
-      .then((data) => {
-        if (active) setRequests(data);
-      })
-      .catch((err) => {
-        if (active) setError(err.message);
-      });
+    async function load() {
+      if (isHost) {
+        try {
+          const data = await api<HostRequest[]>(
+            `/matches/${initial.id}/requests`,
+          );
+          if (active) setRequests(data);
+        } catch (err) {
+          if (active)
+            setError(
+              err instanceof Error
+                ? err.message
+                : "Không tải được danh sách yêu cầu.",
+            );
+        }
+      } else {
+        try {
+          const data = await api<OwnJoinRequest>(
+            `/matches/${initial.id}/requests/me`,
+          );
+          if (active) {
+            setOwnDetail(data);
+            setStatus(data.status);
+            if (data.contactPhone) setContactPhone(data.contactPhone);
+          }
+        } catch {
+          // 404 when the user has not submitted a request yet.
+        }
+      }
+    }
+    void load();
     return () => {
       active = false;
     };
-  }, [initial.id, isHost]);
+  }, [initial.id, isHost, user]);
+
   async function action(
     path: string,
     method: string,
@@ -85,17 +147,20 @@ export function MatchDetail({
     setBusy(true);
     setError("");
     try {
-      const result = await api<{ withdrawAvailableAt?: string }>(path, {
+      const result = await api<Partial<OwnJoinRequest>>(path, {
         method,
         ...(body ? { body: JSON.stringify(body) } : {}),
       });
-      setMatch(await api<Match>(`/matches/${match.id}`));
-      if (isHost)
-        setRequests(await api<HostRequest[]>(`/matches/${match.id}/requests`));
+      await syncDetail();
       if (nextStatus) {
-        if (nextStatus === "pending")
-          setNewWithdrawTime(result.withdrawAvailableAt ?? null);
         setStatus(nextStatus);
+        if (result?.contactPhone !== undefined && result.contactPhone !== null) {
+          setOwnDetail((current) =>
+            current
+              ? { ...current, status: nextStatus, contactPhone: result.contactPhone ?? null }
+              : (result as OwnJoinRequest),
+          );
+        }
       }
       setConfirm(null);
       onChanged();
@@ -103,28 +168,41 @@ export function MatchDetail({
       setError(
         err instanceof Error ? err.message : "Không thực hiện được thao tác.",
       );
+      try {
+        await syncDetail();
+      } catch {
+        // Ignore follow-up sync failure so original error remains visible.
+      }
+      onChanged();
     } finally {
       setBusy(false);
     }
   }
+
   const info = sportInfo(match.sport);
+  const badgeTone =
+    timeStatus === "upcoming"
+      ? "light"
+      : timeStatus === "ongoing"
+        ? "ongoing"
+        : timeStatus === "cancelled"
+          ? "cancelled"
+          : "neutral";
+
   return (
     <div className="detail">
       <div className="share-line">
         <button
+          type="button"
           className="text-button inline"
           onClick={async () => {
+            const shareUrl = `${window.location.origin}${baseSharePath}?match=${match.id}`;
             try {
-              await navigator.clipboard.writeText(
-                `${window.location.origin}/?match=${match.id}`,
-              );
+              await navigator.clipboard.writeText(shareUrl);
               setError("");
               setShared(true);
             } catch {
-              setError(
-                "Không sao chép được. Liên kết kèo: " +
-                  `${window.location.origin}/?match=${match.id}`,
-              );
+              setError("Không sao chép được. Liên kết kèo: " + shareUrl);
             }
           }}
         >
@@ -141,16 +219,8 @@ export function MatchDetail({
             {match.pitchSize && ` · Sân ${match.pitchSize} người`}
           </p>
         </div>
-        <span className={`badge ${match.status === "open" ? "light" : ""}`}>
-          {match.status === "cancelled"
-            ? "Đã hủy"
-            : match.status === "completed"
-              ? "Đã hoàn thành"
-              : !isOpen
-                ? "Đã bắt đầu"
-                : match.spotsLeft
-                  ? `Còn ${match.spotsLeft} chỗ`
-                  : "Đã đủ người"}
+        <span className={`badge ${badgeTone}`}>
+          {matchTimeStatusLabels[timeStatus]}
         </span>
       </div>
       <div className="detail-facts">
@@ -176,8 +246,13 @@ export function MatchDetail({
         <div>
           <Icon name="users" />
           <span>
-            {match.playerCount}/{match.capacity} người
-            <small>Đã bao gồm chủ kèo</small>
+            {match.spotsLeft > 0
+              ? `Còn tuyển ${match.spotsLeft} / ${recruitmentCount} người`
+              : `Đã đủ ${recruitmentCount} người tuyển thêm`}
+            <small>
+              Đã duyệt {acceptedCount}/{recruitmentCount} · Tổng{" "}
+              {match.playerCount} người (gồm chủ kèo)
+            </small>
           </span>
         </div>
         <div>
@@ -196,7 +271,12 @@ export function MatchDetail({
         <div className="host-line">
           <span className="avatar">{initials(match.host.name)}</span>
           <span>
-            <strong>{match.host.name}</strong>
+            <Link
+              href={`/users/${match.host.id}`}
+              className="host-profile-link"
+            >
+              <strong>{match.host.name}</strong>
+            </Link>
             <small>Chủ kèo · {match.host.city}</small>
             <Reputation user={match.host} />
           </span>
@@ -230,7 +310,9 @@ export function MatchDetail({
             <div key={p.id}>
               <span className="avatar small">{initials(p.name)}</span>
               <span>
-                {p.name}
+                <Link href={`/users/${p.id}`} className="host-profile-link">
+                  {p.name}
+                </Link>
                 {p.id === match.hostId && <small>Chủ kèo</small>}
                 {p.id !== match.hostId && <Reputation user={p} />}
               </span>
@@ -255,9 +337,20 @@ export function MatchDetail({
           />
         )}
       {error && (
-        <p className="error" role="alert">
-          {error}
-        </p>
+        <div className="error error-row" role="alert">
+          <span>{error}</span>
+          <button
+            type="button"
+            className="text-button"
+            disabled={busy}
+            onClick={() => {
+              setError("");
+              void syncDetail();
+            }}
+          >
+            Làm mới
+          </button>
+        </div>
       )}
       {isHost ? (
         <section className="detail-section host-management">
@@ -270,6 +363,7 @@ export function MatchDetail({
             </h3>
             {isOpen && (
               <button
+                type="button"
                 className="text-button inline"
                 onClick={() => onEdit(match)}
               >
@@ -287,17 +381,36 @@ export function MatchDetail({
             <div className="request-row" key={r.id}>
               <span className="avatar small">{initials(r.user.name)}</span>
               <div className="request-content">
-                <strong>{r.user.name}</strong>
+                <Link
+                  href={`/users/${r.user.id}`}
+                  className="host-profile-link"
+                >
+                  <strong>{r.user.name}</strong>
+                </Link>
                 <Reputation user={r.user} />
                 <small>
                   {r.position?.name ?? "Vị trí tự do"} ·{" "}
                   {requestLabels[r.status]}
                 </small>
+                <div className="request-contact">
+                  <span>Liên hệ: </span>
+                  {r.contactPhone ? (
+                    <a
+                      href={`tel:${r.contactPhone}`}
+                      className="request-phone-link"
+                    >
+                      {r.contactPhone}
+                    </a>
+                  ) : (
+                    <span className="muted">Chưa có số liên hệ</span>
+                  )}
+                </div>
                 {r.message && <p>{r.message}</p>}
               </div>
               {r.status === "pending" && isOpen && (
                 <div className="request-actions">
                   <button
+                    type="button"
                     className="button small-button"
                     disabled={busy}
                     onClick={() =>
@@ -309,6 +422,7 @@ export function MatchDetail({
                     Từ chối
                   </button>
                   <button
+                    type="button"
                     className="button primary small-button"
                     disabled={busy}
                     onClick={() =>
@@ -326,6 +440,7 @@ export function MatchDetail({
           {match.status === "open" && (
             <div className="manage-footer">
               <button
+                type="button"
                 className="text-button danger"
                 disabled={busy}
                 onClick={() => setConfirm("cancelled")}
@@ -334,6 +449,7 @@ export function MatchDetail({
               </button>
               {!isOpen && (
                 <button
+                  type="button"
                   className="button primary"
                   disabled={busy}
                   onClick={() => setConfirm("completed")}
@@ -347,32 +463,39 @@ export function MatchDetail({
       ) : !user ? (
         <div className="join-panel">
           <p>Đăng nhập để gửi lời chào và xin một suất trên sân.</p>
-          <button className="button primary full" onClick={onLogin}>
+          <button
+            type="button"
+            className="button primary full"
+            onClick={onLogin}
+          >
             Đăng nhập để tham gia
             <Icon name="arrow" size={18} />
           </button>
         </div>
-      ) : (status === "accepted" && isOpen) ||
-        (status === "pending" && match.status === "open") ? (
+      ) : (status === "accepted" && isOpen) || status === "pending" ? (
         <div className="join-panel">
           <div className="notice success">
             <Icon name="check" />
-            {status === "accepted"
-              ? "Bạn đã có suất. Hẹn gặp bạn trên sân!"
-              : "Đã gửi yêu cầu. Đang chờ chủ kèo duyệt."}
+            <span>
+              {status === "accepted"
+                ? "Bạn đã có suất. Hẹn gặp bạn trên sân!"
+                : "Đã gửi yêu cầu. Đang chờ chủ kèo duyệt."}
+              {ownDetail?.contactPhone && (
+                <small>Số liên hệ đã gửi: {ownDetail.contactPhone}</small>
+              )}
+            </span>
           </div>
           <button
+            type="button"
             className="text-button danger"
-            disabled={busy || (status === "pending" && !canWithdraw)}
+            disabled={busy}
             onClick={() => setConfirm("withdraw")}
           >
             {status === "accepted" ? "Rời kèo" : "Rút yêu cầu"}
           </button>
-          {status === "pending" && !canWithdraw && (
+          {status === "pending" && (
             <p className="field-help">
-              {withdrawTime
-                ? `Có thể rút từ ${timeLabel(withdrawTime)}, ${dateLabel(withdrawTime)} nếu chủ kèo chưa phản hồi.`
-                : "Có thể rút yêu cầu sau 60 phút nếu chủ kèo chưa phản hồi."}
+              Bạn có thể rút yêu cầu bất kỳ lúc nào khi chủ kèo chưa duyệt.
             </p>
           )}
         </div>
@@ -389,18 +512,29 @@ export function MatchDetail({
           className="join-panel form-stack"
           onSubmit={(e) => {
             e.preventDefault();
-            action(
+            const normalized = validateVietnamPhone(contactPhone);
+            if (!normalized) {
+              setError(
+                "Vui lòng nhập số điện thoại liên hệ Việt Nam hợp lệ (VD: 09xxxxxxxx).",
+              );
+              return;
+            }
+            void action(
               `/matches/${match.id}/requests`,
               "POST",
-              { ...(positionId ? { positionId } : {}), message: note },
+              {
+                ...(positionId ? { positionId } : {}),
+                message: note,
+                contactPhone: normalized,
+              },
               "pending",
             );
           }}
         >
           <h3>
-            {status === "rejected"
-              ? "Gửi lại lời mời tham gia"
-              : "Một suất dành cho bạn"}
+            {status === "rejected" || status === "cancelled"
+              ? "Gửi lại yêu cầu tham gia"
+              : "Xin tham gia kèo"}
           </h3>
           {!!match.positions.length && (
             <label>
@@ -428,6 +562,25 @@ export function MatchDetail({
             </label>
           )}
           <label>
+            Số điện thoại liên hệ
+            <input
+              name="contactPhone"
+              type="tel"
+              autoComplete="tel"
+              placeholder="09xxxxxxxx"
+              value={contactPhone}
+              onChange={(e) => {
+                setPhoneTouched(true);
+                setContactPhone(e.target.value);
+              }}
+              maxLength={20}
+              required
+            />
+          </label>
+          <p className="field-help">
+            Chỉ chủ kèo này và bạn xem được số liên hệ trong chi tiết yêu cầu.
+          </p>
+          <label>
             Lời nhắn (tùy chọn)
             <textarea
               value={note}
@@ -442,7 +595,8 @@ export function MatchDetail({
             <Icon name="arrow" size={18} />
           </button>
           <p className="field-help">
-            Chủ kèo sẽ duyệt yêu cầu. Bạn có thể có tối đa 3 yêu cầu đang chờ.
+            Chủ kèo sẽ duyệt yêu cầu. Bạn có thể có tối đa 3 yêu cầu đang chờ và
+            rút ngay khi cần.
           </p>
         </form>
       )}
@@ -451,13 +605,16 @@ export function MatchDetail({
         <div className="confirm-panel" role="alert">
           <strong>
             {confirm === "withdraw"
-              ? "Bạn muốn rút khỏi kèo này?"
+              ? status === "pending"
+                ? "Bạn muốn rút yêu cầu tham gia này?"
+                : "Bạn muốn rời khỏi kèo này?"
               : confirm === "cancelled"
                 ? "Hủy kèo và các yêu cầu đang chờ?"
                 : "Xác nhận kèo đã diễn ra?"}
           </strong>
           <div>
             <button
+              type="button"
               className="button"
               disabled={busy}
               onClick={() => setConfirm(null)}
@@ -465,6 +622,7 @@ export function MatchDetail({
               Quay lại
             </button>
             <button
+              type="button"
               className="button primary"
               disabled={busy}
               onClick={() =>
