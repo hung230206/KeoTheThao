@@ -1,6 +1,8 @@
 "use client";
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useNow } from "../lib/use-now";
+import { vietnamDayRange } from "../lib/match-time";
 import {
   api,
   dateLabel,
@@ -119,8 +121,11 @@ export default function Dashboard() {
       if (query) params.set("q", query);
       if (available) params.set("available", "true");
       if (date) {
-        params.set("from", `${date}T00:00:00+07:00`);
-        params.set("to", `${date}T23:59:59.999+07:00`);
+        const range = vietnamDayRange(date);
+        if (range) {
+          params.set("from", range.from);
+          params.set("to", range.to);
+        }
       }
       try {
         const data = await api<Page>(`/matches?${params}`);
@@ -223,6 +228,10 @@ export default function Dashboard() {
         </button>
         <p className="sidebar-caption">CHƠI CÙNG NHAU</p>
         <nav aria-label="Điều hướng chính">
+          <Link href="/tim-dong-doi" className="nav-item">
+            <Icon name="users" />
+            <span>Tìm đồng đội</span>
+          </Link>
           {navigation.map((n) => (
             <button
               key={n.id}
@@ -320,6 +329,10 @@ export default function Dashboard() {
           </div>
         </header>
         <nav className="mobile-nav" aria-label="Điều hướng di động">
+          <Link href="/tim-dong-doi" className="mobile-nav-link">
+            <Icon name="users" size={18} />
+            Tìm đồng đội
+          </Link>
           {navigation.map((n) => (
             <button
               key={n.id}
@@ -780,7 +793,9 @@ export default function Dashboard() {
           onClose={() => setModal(null)}
         >
           <MatchForm
+            key={modal === "edit" ? (editMatch?.id ?? "edit") : "create"}
             initial={modal === "edit" ? editMatch : undefined}
+            defaultContactPhone={user?.phoneNumber}
             onSuccess={(match) => {
               setModal(null);
               setSelected(match);

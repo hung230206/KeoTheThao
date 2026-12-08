@@ -64,6 +64,8 @@ export class JoinRequest {
   @Column({ type: "varchar", length: 20, default: "pending" })
   status: RequestStatus;
   @Column({ length: 500, default: "" }) message: string;
+  @Column({ type: "varchar", length: 12, nullable: true, select: false })
+  contactPhone: string | null;
   @CreateDateColumn({ type: "timestamptz" }) createdAt: Date;
   @UpdateDateColumn({ type: "timestamptz" }) updatedAt: Date;
 }

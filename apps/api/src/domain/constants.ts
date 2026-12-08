@@ -1,4 +1,6 @@
 export const MARKET_CITY = "Cần Thơ";
+export const MATCH_TYPES = ["teammate", "opponent"] as const;
+export type MatchType = (typeof MATCH_TYPES)[number];
 export const SPORTS = [
   "football",
   "badminton",

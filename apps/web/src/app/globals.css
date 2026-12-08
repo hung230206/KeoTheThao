@@ -2019,6 +2019,152 @@ h1 > span {
 .share-line .text-button {
   font-size: 10px;
 }
+.badge.ongoing {
+  background: #e5f3d4;
+  color: #2c5840;
+}
+.badge.ongoing:before {
+  display: inline-block;
+  content: "";
+  width: 5px;
+  height: 5px;
+  background: #2c5840;
+  border-radius: 50%;
+  margin-right: 5px;
+}
+.badge.cancelled {
+  background: #fdeae7;
+  color: #a14335;
+}
+.card-host {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 10px;
+  color: #6b7662;
+  margin-bottom: 12px;
+}
+.card-host .avatar.tiny {
+  margin-left: 0;
+}
+.host-profile-link {
+  color: var(--green);
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: #b7c8a9;
+  text-underline-offset: 2px;
+}
+.host-profile-link:hover {
+  color: #1f4230;
+  text-decoration-color: currentColor;
+}
+.spots-pill {
+  display: inline-flex;
+  align-items: center;
+  font-size: 10px;
+  font-weight: 600;
+  padding: 4px 8px;
+  border-radius: 6px;
+}
+.spots-pill.open {
+  background: #eef6e3;
+  color: #2f5a38;
+}
+.spots-pill.full {
+  background: #f1f3ee;
+  color: #77826e;
+}
+.request-contact {
+  margin-top: 5px;
+  font-size: 10px;
+  color: #5b6950;
+}
+.request-phone-link {
+  color: var(--green);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.error-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.teammate-scope-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: #eef5e3;
+  color: #2f5438;
+  font-size: 11px;
+  font-weight: 600;
+}
+.teammate-filters {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-bottom: 12px;
+}
+.teammate-filter-grid {
+  flex-wrap: wrap;
+}
+.filter-district input {
+  border: 0;
+  background: transparent;
+  color: #34432a;
+  font-size: 11px;
+  width: 145px;
+}
+.mobile-nav-link {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  padding: 14px 6px;
+  font-size: 10px;
+  color: #8c9780;
+}
+.mobile-nav-link.active {
+  color: #476b2c;
+  border-bottom-color: #719147;
+}
+@media (max-width: 600px) {
+  .teammate-filter-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .teammate-filter-grid .filter-control {
+    justify-content: flex-start;
+    min-width: 0;
+  }
+  .teammate-filter-grid .filter-control select,
+  .teammate-filter-grid .filter-control input {
+    width: 100%;
+    min-width: 0;
+    font-size: 11px;
+  }
+  .teammate-filter-grid .availability {
+    grid-column: 1 / -1;
+  }
+  .teammate-filter-grid .reset {
+    grid-column: 1 / -1;
+    justify-self: end;
+  }
+  .form-grid {
+    grid-template-columns: 1fr;
+  }
+  .roster {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   * {
     animation: none !important;

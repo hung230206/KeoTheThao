@@ -9,11 +9,24 @@ import {
   PrimaryGeneratedColumn,
 } from "typeorm";
 import { User } from "./user.entity";
-import type { Level, MatchStatus, PitchSize, Sport } from "./constants";
+import type {
+  Level,
+  MatchStatus,
+  MatchType,
+  PitchSize,
+  Sport,
+} from "./constants";
 
 @Entity("matches")
 @Index("matches_status_starts_at", ["status", "startsAt"])
 @Index("matches_host", ["hostId"])
+@Index("matches_teammate_discovery", [
+  "matchType",
+  "sport",
+  "status",
+  "startsAt",
+])
+@Check("matches_match_type_check", `"matchType" IN ('teammate','opponent')`)
 @Check(
   "matches_sport_check",
   "sport IN ('football','badminton','basketball','volleyball','tennis','pickleball')",
@@ -40,6 +53,8 @@ export class Match {
     foreignKeyConstraintName: "matches_hostId_fkey",
   })
   host: User;
+  @Column({ type: "varchar", length: 20, default: "teammate" })
+  matchType: MatchType;
   @Column({ length: 120 }) title: string;
   @Column({ type: "varchar", length: 20 }) sport: Sport;
   @Column({ type: "varchar", length: 20, default: "all" }) level: Level;
@@ -54,6 +69,8 @@ export class Match {
   @Column({ type: "integer" }) capacity: number;
   @Column({ type: "integer", default: 0 }) fee: number;
   @Column({ type: "text", default: "" }) description: string;
+  @Column({ type: "varchar", length: 12, nullable: true, select: false })
+  contactPhone: string | null;
   @Column({ type: "varchar", length: 20, default: "open" }) status: MatchStatus;
   @CreateDateColumn({ type: "timestamptz" }) createdAt: Date;
 }

@@ -17,47 +17,49 @@ Các request ghi dữ liệu cần `Content-Type: application/json` và `X-KT-Cl
 | GET    | `/matches`                         | Công khai        | `{items,total,page,limit}`                                      |
 | GET    | `/matches/mine`                    | Đăng nhập        | `{hosted,requests}`; hosted có pendingCount                     |
 | GET    | `/matches/:id`                     | Công khai        | Chi tiết, host công khai, đội hình đã duyệt, quota vị trí       |
-| POST   | `/matches`                         | Đăng nhập        | Tạo kèo                                                         |
-| PATCH  | `/matches/:id`                     | Chủ kèo          | Sửa thông tin trước giờ bắt đầu                                 |
+| POST   | `/matches`                         | Đăng nhập        | Tạo kèo (có `matchType`, `recruitmentCount`, `contactPhone`)    |
+| PATCH  | `/matches/:id`                     | Chủ kèo          | Sửa thông tin (gồm `contactPhone`) trước giờ bắt đầu            |
 | PATCH  | `/matches/:id/status`              | Chủ kèo          | `{status:"cancelled"\|"completed"}`                             |
-| POST   | `/matches/:id/requests`            | Đăng nhập        | `{positionId?,message?}` → yêu cầu pending                      |
-| DELETE | `/matches/:id/requests/me`         | Người yêu cầu    | Rút yêu cầu hoặc rời trận                                       |
-| GET    | `/matches/:id/requests`            | Chủ kèo          | Danh sách yêu cầu, người gửi, lời nhắn và vị trí                |
+| POST   | `/matches/:id/requests`            | Đăng nhập        | `{contactPhone,positionId?,message?}` → yêu cầu pending         |
+| GET    | `/matches/:id/requests/me`         | Người yêu cầu    | Xem yêu cầu của chính mình (gồm `contactPhone` đã gửi)          |
+| DELETE | `/matches/:id/requests/me`         | Người yêu cầu    | Rút ngay yêu cầu pending hoặc rời trận đã duyệt trước giờ đá    |
+| GET    | `/matches/:id/requests`            | Chủ kèo          | Danh sách yêu cầu, người gửi, `contactPhone`, lời nhắn, vị trí  |
 | PATCH  | `/matches/:id/requests/:requestId` | Chủ kèo          | `{status:"accepted"\|"rejected"}`                               |
 
-GET `/matches` nhận: `sport`, `level`, `q`, `from`, `to` (ISO8601), `available=true`, `sort=soonest|newest|fee`, `page` (1..10000), `limit` (1..30, mặc định 12). Chỉ trả trận open chưa bắt đầu. `q` tìm tên kèo, tên sân, địa chỉ hoặc quận bằng ILIKE; ký tự wildcard được escape. Trình độ là bộ lọc chính xác; bỏ bộ lọc để bao gồm mọi trình độ.
+GET `/matches` nhận: `matchType` (`teammate|opponent`), `sport`, `pitchSize` (`5|7`), `district`, `level`, `q`, `from`, `to` (ISO8601 bắt buộc có múi giờ; `from` inclusive `>=`, `to` exclusive `<`), `available=true`, `sort=soonest|newest|fee`, `page` (1..10000), `limit` (1..30, mặc định 12). Chỉ trả trận open chưa bắt đầu. `q` tìm tên kèo, tên sân, địa chỉ hoặc quận bằng ILIKE; `district` lọc khu vực bằng ILIKE; ký tự wildcard được escape. Trình độ là bộ lọc chính xác; bỏ bộ lọc để bao gồm mọi trình độ.
 
-POST `/matches` ví dụ:
+POST `/matches` ví dụ (Tìm đồng đội bóng đá):
 
 ```json
 {
-  "title": "Bóng đá sau giờ làm",
+  "matchType": "teammate",
   "sport": "football",
+  "title": "Tuyển 3 bạn đá sân 5 Ninh Kiều",
   "pitchSize": 5,
   "level": "all",
-  "district": "Bình Thạnh",
-  "venue": "Sân thể thao",
+  "district": "Ninh Kiều",
+  "venue": "Sân thể thao Cần Thơ",
   "address": "12 Nguyễn Văn A, Phường 1",
   "startsAt": "2030-01-20T19:00:00+07:00",
   "durationMinutes": 90,
-  "capacity": 10,
-  "fee": 70000,
+  "recruitmentCount": 3,
+  "contactPhone": "0912345678",
   "description": "Đến sớm 10 phút để khởi động.",
   "positions": [{ "name": "Thủ môn", "quantity": 1 }]
 }
 ```
 
-PATCH `/matches/:id` nhận các trường trên trừ `sport`, `capacity`, `positions` (phải bỏ 3 trường đó). Kèo bóng đá mới cần `pitchSize` bằng `5` hoặc `7`. Các môn khác bỏ trường này. Kèo bóng đá cũ có thể chưa có loại sân. `startsAt` luôn cần ở tương lai. Sức chứa 2..100; thời lượng 30..360 phút; phí nguyên 0..10.000.000 VNĐ. ID dùng UUID. Không nhận các trường ngoài DTO.
+PATCH `/matches/:id` nhận các trường trên trừ `matchType`, `sport`, `recruitmentCount`/`capacity`, `positions` (phải bỏ các trường đó). `contactPhone` bắt buộc khi tạo kèo/gửi yêu cầu mới (chuẩn hóa về `+84...`) và được hỗ trợ cập nhật khi sửa kèo mà không đổi số tài khoản host. `recruitmentCount` (1..99) quy đổi thành `capacity = recruitmentCount + 1`; vẫn hỗ trợ client cũ gửi `capacity` (2..100) nhưng từ chối 400 nếu cả hai mâu thuẫn. `fee` là tùy chọn (mặc định `0`). Kèo bóng đá mới cần `pitchSize` bằng `5` hoặc `7`. Các môn khác bỏ trường này. Kèo bóng đá cũ có thể chưa có loại sân. `startsAt` luôn cần ở tương lai và bắt buộc có múi giờ (`Z` hoặc `±HH:MM`). Thời lượng 30..360 phút; phí nguyên 0..10.000.000 VNĐ. ID dùng UUID. Không nhận các trường ngoài DTO.
 
-Mã lỗi: 400 dữ liệu không hợp lệ; 401 chưa đăng nhập; 403 thiếu quyền/Origin/header; 404 không tìm thấy; 409 yêu cầu trùng, hết chỗ, quota đầy hoặc trạng thái không cho phép; 429 vượt 30 lần đăng ký/đăng nhập trong 1 phút/IP/tiến trình.
+Mã lỗi: 400 dữ liệu không hợp lệ hoặc gọi endpoint xin tham gia cá nhân cho kèo `opponent`; 401 chưa đăng nhập; 403 thiếu quyền/Origin/header; 404 không tìm thấy; 409 yêu cầu trùng, hết chỗ, quota đầy hoặc trạng thái không cho phép; 429 vượt 30 lần đăng ký/đăng nhập trong 1 phút/IP/tiến trình.
 
-Hồ sơ công khai chỉ có id, tên, thành phố, môn yêu thích. Số điện thoại chỉ trả cho chính tài khoản; hash mật khẩu không được trả qua API.
+Hồ sơ công khai chỉ có id, tên, thành phố, môn yêu thích. Số điện thoại tài khoản chỉ trả cho chính tài khoản; số liên hệ kèo chỉ trả qua `GET /matches/:id/contact` cho người đăng nhập; số liên hệ yêu cầu chỉ trả cho chủ kèo (`GET /matches/:id/requests`) hoặc chính người gửi (`GET /matches/:id/requests/me`); hash mật khẩu không được trả qua API.
 
 API cố định thành phố Cần Thơ. Client không gửi thành phố khi tìm, tạo, sửa kèo hoặc sửa hồ sơ.
 
 - `GET /notifications`, `PATCH /notifications/:id/read` đọc hộp thông báo và đánh dấu đã đọc cho chính tài khoản.
-- Mỗi tài khoản có tối đa 3 yêu cầu chờ. Sau 60 phút chưa được phản hồi, người gửi có thể rút. API trả `withdrawAvailableAt` cho yêu cầu đang chờ.
-- `GET /matches/:id/contact` trả số điện thoại chủ kèo cho thành viên đã đăng nhập.
+- Mỗi tài khoản có tối đa 3 yêu cầu chờ (bảo vệ bằng PostgreSQL advisory lock theo tài khoản). Người gửi có thể **rút ngay** yêu cầu đang chờ bất kỳ lúc nào (kể cả sau giờ bắt đầu nếu vẫn `pending`); yêu cầu đã rút/từ chối vẫn giữ trong `GET /matches/mine`.
+- `GET /matches/:id/contact` trả số điện thoại liên hệ của kèo (fallback về số tài khoản host đối với kèo cũ có `contactPhone = NULL`) cho thành viên đã đăng nhập.
 - `GET /matches/:id/ratings` trả đánh giá đã gửi của tài khoản. `POST /matches/:id/ratings` nhận `{targetId,score}` với điểm từ 1 đến 5. Chỉ các thành viên khác nhau trong đội hình của kèo hoàn thành mới được đánh giá, một lượt cho mỗi cặp người và mỗi kèo.
 - `POST /matches/:id/report` nhận `{reason}` của thành viên.
 - `GET /moderation/reports`, `PATCH /moderation/reports/:id` là API quản trị. Quyết định dùng `{status:"dismissed"|"hidden"}`.

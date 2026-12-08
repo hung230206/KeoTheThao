@@ -18,6 +18,7 @@ export const levels = {
   advanced: "Nâng cao",
 };
 export type SportId = (typeof sports)[number]["id"];
+export type MatchType = "teammate" | "opponent";
 export type Level = keyof typeof levels;
 export type User = {
   id: string;
@@ -38,6 +39,7 @@ export type Position = {
 export type Match = {
   id: string;
   hostId: string;
+  matchType: MatchType;
   host: User;
   title: string;
   sport: SportId;
@@ -49,7 +51,10 @@ export type Match = {
   address: string;
   startsAt: string;
   durationMinutes: number;
+  /** @deprecated Prefer recruitmentCount (capacity = recruitmentCount + 1). */
   capacity: number;
+  recruitmentCount: number;
+  acceptedCount?: number;
   fee: number;
   description: string;
   status: "open" | "cancelled" | "completed";
@@ -66,13 +71,25 @@ export type JoinRequest = {
   message: string;
   positionId: string | null;
   position: string | null;
-  withdrawAvailableAt: string | null;
   match: Match;
+};
+export type OwnJoinRequest = {
+  id: string;
+  matchId: string;
+  userId: string;
+  status: RequestStatus;
+  message: string;
+  contactPhone: string | null;
+  positionId: string | null;
+  position: { id: string; name: string } | null;
+  createdAt: string;
+  updatedAt: string;
 };
 export type HostRequest = {
   id: string;
   status: RequestStatus;
   message: string;
+  contactPhone: string | null;
   user: User;
   position: { id: string; name: string } | null;
 };
