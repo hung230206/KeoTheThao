@@ -5,7 +5,6 @@ import {
   initials,
   levels,
   money,
-  sportInfo,
   timeLabel,
   type Match,
 } from "../lib/api";
@@ -16,7 +15,7 @@ import {
   getRecruitmentCount,
   matchTimeStatusLabels,
 } from "../lib/match-time";
-import { Icon, SportIcon } from "./icons";
+import { Icon, FootballIcon } from "./icons";
 import { useNow } from "../lib/use-now";
 
 export function MatchCard({
@@ -28,7 +27,7 @@ export function MatchCard({
   onSelect: (match: Match) => void;
   label?: string;
 }) {
-  const sport = sportInfo(match.sport);
+  const teammate = match.matchType === "teammate";
   const now = useNow(getMatchTimeBoundaries(match));
   const timeStatus = getMatchTimeStatus(match, now);
   const recruitmentCount = getRecruitmentCount(match);
@@ -46,20 +45,20 @@ export function MatchCard({
     <article className="match-card">
       <button
         type="button"
-        className={`card-art ${sport.color}`}
+        className="card-art green"
         onClick={() => onSelect(match)}
         aria-label={`Xem kèo ${match.title}`}
       >
         <span className="sport-label">
-          <SportIcon sport={match.sport} size={17} />
-          {sport.name}
+          <FootballIcon size={17} />
+          Bóng đá
           {match.pitchSize ? ` · Sân ${match.pitchSize}` : ""}
         </span>
         <span className="court-lines" aria-hidden="true">
           <span />
         </span>
         <span className="art-ball">
-          <SportIcon sport={match.sport} size={76} />
+          <FootballIcon size={76} />
         </span>
         <span className={`badge ${badgeTone}`}>
           {matchTimeStatusLabels[timeStatus]}
@@ -103,23 +102,25 @@ export function MatchCard({
             </Link>
           </span>
         </div>
-        <div className="card-bottom">
-          <div className="player-preview">
-            <span
-              className={`spots-pill ${match.spotsLeft > 0 ? "open" : "full"}`}
-            >
-              {match.spotsLeft > 0
-                ? `Còn tuyển ${match.spotsLeft}/${recruitmentCount} người`
-                : `Đã đủ người (${acceptedCount}/${recruitmentCount})`}
-            </span>
-          </div>
-          {match.fee > 0 && (
-            <div className="card-price">
-              <strong>{money(match.fee)}</strong>
-              <small>/ người</small>
+        {teammate && (
+          <div className="card-bottom">
+            <div className="player-preview">
+              <span
+                className={`spots-pill ${match.spotsLeft > 0 ? "open" : "full"}`}
+              >
+                {match.spotsLeft > 0
+                  ? `Còn tuyển ${match.spotsLeft}/${recruitmentCount} người`
+                  : `Đã đủ người (${acceptedCount}/${recruitmentCount})`}
+              </span>
             </div>
-          )}
-        </div>
+            {match.fee > 0 && (
+              <div className="card-price">
+                <strong>{money(match.fee)}</strong>
+                <small>/ người</small>
+              </div>
+            )}
+          </div>
+        )}
         {label && <div className="card-state">{label}</div>}
       </div>
     </article>

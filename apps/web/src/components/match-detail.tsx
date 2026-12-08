@@ -8,7 +8,6 @@ import {
   levels,
   money,
   requestLabels,
-  sportInfo,
   timeLabel,
   type HostRequest,
   type JoinRequest,
@@ -24,7 +23,7 @@ import {
   matchTimeStatusLabels,
   validateVietnamPhone,
 } from "../lib/match-time";
-import { Icon, SportIcon } from "./icons";
+import { Icon, FootballIcon } from "./icons";
 import { HostContact, MatchRating, Reputation } from "./match-reputation";
 import { ReportMatch } from "./community";
 import { useNow } from "../lib/use-now";
@@ -62,6 +61,7 @@ export function MatchDetail({
     "cancelled" | "completed" | "withdraw" | null
   >(null);
   const isHost = match.hostId === user?.id;
+  const teammate = initial.matchType === "teammate";
   const now = useNow(getMatchTimeBoundaries(match));
   const timeStatus = getMatchTimeStatus(match, now);
   const isOpen =
@@ -76,11 +76,12 @@ export function MatchDetail({
     generalSlots - (acceptedCount - allocatedFilled),
   );
   const baseSharePath =
-    shareBasePath ?? (match.matchType === "teammate" ? "/tim-dong-doi" : "/");
+    shareBasePath ?? (teammate ? "/tim-dong-doi" : "/tim-doi-thu");
 
   const syncDetail = useCallback(async () => {
     const fresh = await api<Match>(`/matches/${initial.id}`);
     setMatch(fresh);
+    if (!teammate) return;
     if (isHost) {
       setRequests(await api<HostRequest[]>(`/matches/${initial.id}/requests`));
     } else if (user) {
@@ -97,10 +98,10 @@ export function MatchDetail({
         setOwnDetail(null);
       }
     }
-  }, [initial.id, isHost, user, phoneTouched]);
+  }, [initial.id, isHost, user, phoneTouched, teammate]);
 
   useEffect(() => {
-    if (!user) return;
+    if (!user || !teammate) return;
     let active = true;
     async function load() {
       if (isHost) {
@@ -136,7 +137,7 @@ export function MatchDetail({
     return () => {
       active = false;
     };
-  }, [initial.id, isHost, user]);
+  }, [initial.id, isHost, user, teammate]);
 
   async function action(
     path: string,
@@ -154,10 +155,17 @@ export function MatchDetail({
       await syncDetail();
       if (nextStatus) {
         setStatus(nextStatus);
-        if (result?.contactPhone !== undefined && result.contactPhone !== null) {
+        if (
+          result?.contactPhone !== undefined &&
+          result.contactPhone !== null
+        ) {
           setOwnDetail((current) =>
             current
-              ? { ...current, status: nextStatus, contactPhone: result.contactPhone ?? null }
+              ? {
+                  ...current,
+                  status: nextStatus,
+                  contactPhone: result.contactPhone ?? null,
+                }
               : (result as OwnJoinRequest),
           );
         }
@@ -179,7 +187,6 @@ export function MatchDetail({
     }
   }
 
-  const info = sportInfo(match.sport);
   const badgeTone =
     timeStatus === "upcoming"
       ? "light"
@@ -210,10 +217,10 @@ export function MatchDetail({
           {shared ? "Đã sao chép liên kết" : "Chia sẻ kèo"}
         </button>
       </div>
-      <div className={`detail-banner ${info.color}`}>
-        <SportIcon sport={match.sport} size={58} />
+      <div className="detail-banner green">
+        <FootballIcon size={58} />
         <div>
-          <span className="sport-label">{info.name}</span>
+          <span className="sport-label">Bóng đá</span>
           <p>
             {levels[match.level]}
             {match.pitchSize && ` · Sân ${match.pitchSize} người`}
@@ -243,18 +250,20 @@ export function MatchDetail({
             </small>
           </span>
         </div>
-        <div>
-          <Icon name="users" />
-          <span>
-            {match.spotsLeft > 0
-              ? `Còn tuyển ${match.spotsLeft} / ${recruitmentCount} người`
-              : `Đã đủ ${recruitmentCount} người tuyển thêm`}
-            <small>
-              Đã duyệt {acceptedCount}/{recruitmentCount} · Tổng{" "}
-              {match.playerCount} người (gồm chủ kèo)
-            </small>
-          </span>
-        </div>
+        {teammate && (
+          <div>
+            <Icon name="users" />
+            <span>
+              {match.spotsLeft > 0
+                ? `Còn tuyển ${match.spotsLeft} / ${recruitmentCount} người`
+                : `Đã đủ ${recruitmentCount} người tuyển thêm`}
+              <small>
+                Đã duyệt {acceptedCount}/{recruitmentCount} · Tổng{" "}
+                {match.playerCount} người (gồm chủ kèo)
+              </small>
+            </span>
+          </div>
+        )}
         <div>
           <Icon name="bolt" />
           <span>
@@ -285,7 +294,7 @@ export function MatchDetail({
           )}
         </div>
       </section>
-      {!!match.positions.length && (
+      {teammate && !!match.positions.length && (
         <section className="detail-section">
           <h3>Đội hình đang tìm</h3>
           <div className="position-tags">
@@ -300,27 +309,30 @@ export function MatchDetail({
           </div>
         </section>
       )}
-      <section className="detail-section">
-        <h3>
-          Đồng đội đã có mặt{" "}
-          <span className="muted">({match.playerCount})</span>
-        </h3>
-        <div className="roster">
-          {match.participants.map((p) => (
-            <div key={p.id}>
-              <span className="avatar small">{initials(p.name)}</span>
-              <span>
-                <Link href={`/users/${p.id}`} className="host-profile-link">
-                  {p.name}
-                </Link>
-                {p.id === match.hostId && <small>Chủ kèo</small>}
-                {p.id !== match.hostId && <Reputation user={p} />}
-              </span>
-            </div>
-          ))}
-        </div>
-      </section>
-      {user &&
+      {teammate && (
+        <section className="detail-section">
+          <h3>
+            Đồng đội đã có mặt{" "}
+            <span className="muted">({match.playerCount})</span>
+          </h3>
+          <div className="roster">
+            {match.participants.map((p) => (
+              <div key={p.id}>
+                <span className="avatar small">{initials(p.name)}</span>
+                <span>
+                  <Link href={`/users/${p.id}`} className="host-profile-link">
+                    {p.name}
+                  </Link>
+                  {p.id === match.hostId && <small>Chủ kèo</small>}
+                  {p.id !== match.hostId && <Reputation user={p} />}
+                </span>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+      {teammate &&
+        user &&
         match.status === "completed" &&
         match.participants.some((p) => p.id === user.id) &&
         match.participants.length > 1 && (
@@ -352,7 +364,7 @@ export function MatchDetail({
           </button>
         </div>
       )}
-      {isHost ? (
+      {!teammate ? null : isHost ? (
         <section className="detail-section host-management">
           <div className="section-title">
             <h3>

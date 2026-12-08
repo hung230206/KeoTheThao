@@ -2,15 +2,11 @@
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  api,
-  initials,
-  type Match,
-  type Mine,
-  type User,
-} from "../../lib/api";
+import { api, type Match, type Mine, type Account } from "../../lib/api";
 import { vietnamDayRange } from "../../lib/match-time";
-import { Icon, SportIcon } from "../icons";
+import { Icon, FootballIcon } from "../icons";
+import { SiteNavigation } from "../site-navigation";
+import { ProfileAvatar } from "../user-profile";
 import { MatchCard } from "../match-card";
 import { Modal } from "../modal";
 import { AuthForm } from "../forms";
@@ -69,7 +65,7 @@ export function TeammatePage() {
     [filters.q],
   );
 
-  const [user, setUser] = useState<User | null>(null);
+  const [user, setUser] = useState<Account | null>(null);
   const [mine, setMine] = useState<Mine>(emptyMine);
   const [modal, setModal] = useState<
     "login" | "register" | "create" | "edit" | null
@@ -125,7 +121,7 @@ export function TeammatePage() {
   }, [searchDraft, filters.q, updateUrl]);
 
   useEffect(() => {
-    api<User>("/auth/me")
+    api<Account>("/auth/me")
       .then(setUser)
       .catch(() => {});
   }, []);
@@ -297,7 +293,11 @@ export function TeammatePage() {
   return (
     <div className="app-shell">
       <aside className="sidebar">
-        <Link href="/" className="brand" aria-label="KèoThểThao trang chủ">
+        <Link
+          href="/tim-dong-doi"
+          className="brand"
+          aria-label="KèoThểThao trang chủ"
+        >
           <span className="brand-mark">
             k<span>.</span>
           </span>
@@ -306,40 +306,33 @@ export function TeammatePage() {
           </span>
         </Link>
         <p className="sidebar-caption">BÓNG ĐÁ CẦN THƠ</p>
-        <nav aria-label="Điều hướng chính">
-          <Link href="/" className="nav-item">
-            <Icon name="grid" />
-            <span>Trang chủ & Kèo của tôi</span>
-          </Link>
-          <Link
-            href="/tim-dong-doi"
-            className="nav-item active"
-            aria-current="page"
-          >
-            <Icon name="users" />
-            <span>Tìm đồng đội</span>
-          </Link>
-        </nav>
+        <SiteNavigation
+          view="discover"
+          pendingCount={effectiveMine.hosted.reduce(
+            (total, match) => total + (match.pendingCount ?? 0),
+            0,
+          )}
+        />
         <div className="sidebar-bottom">
           <div className="sidebar-note">
             <span className="mini-court" aria-hidden="true">
-              <SportIcon sport="football" size={30} />
+              <FootballIcon size={30} />
             </span>
             <strong>
               Thiếu người ra sân?
               <br />
               Tuyển đồng đội ngay.
             </strong>
-            <p>Bóng đá sân 5 & sân 7 tại Cần Thơ. Duyệt nhanh, rút gọn.</p>
+            <p>Bóng đá sân 5 và sân 7 tại Cần Thơ.</p>
           </div>
           {user ? (
             <div className="sidebar-account">
               <Link
-                href="/"
+                href="/ho-so"
                 className="account-button"
                 aria-label={`Tài khoản ${user.name}`}
               >
-                <span className="avatar">{initials(user.name)}</span>
+                <ProfileAvatar user={user} />
                 <span>
                   <strong>{user.name}</strong>
                   <small>Quản lý tài khoản</small>
@@ -396,20 +389,7 @@ export function TeammatePage() {
           </div>
         </header>
 
-        <nav className="mobile-nav" aria-label="Điều hướng di động">
-          <Link href="/" className="mobile-nav-link">
-            <Icon name="grid" size={18} />
-            Trang chủ
-          </Link>
-          <Link
-            href="/tim-dong-doi"
-            className="mobile-nav-link active"
-            aria-current="page"
-          >
-            <Icon name="users" size={18} />
-            Tìm đồng đội
-          </Link>
-        </nav>
+        <SiteNavigation view="discover" mobile />
 
         <main className="main-content" id="main-content">
           <div className="page-heading">
@@ -427,7 +407,7 @@ export function TeammatePage() {
               </p>
             </div>
             <div className="heading-stamp" aria-hidden="true">
-              <SportIcon sport="football" size={32} />
+              <FootballIcon size={32} />
               <span>
                 5v5
                 <br />
@@ -509,7 +489,9 @@ export function TeammatePage() {
                     className="button"
                     disabled={page <= 1}
                     onClick={() =>
-                      updateUrl({ page: page - 1 <= 1 ? null : String(page - 1) })
+                      updateUrl({
+                        page: page - 1 <= 1 ? null : String(page - 1),
+                      })
                     }
                   >
                     Trang trước
@@ -537,11 +519,7 @@ export function TeammatePage() {
                 Thơ nhé.
               </p>
               <div>
-                <button
-                  type="button"
-                  className="button"
-                  onClick={resetFilters}
-                >
+                <button type="button" className="button" onClick={resetFilters}>
                   Xóa bộ lọc
                 </button>
                 <button
@@ -606,7 +584,9 @@ export function TeammatePage() {
         <Modal
           wide
           title={
-            modal === "edit" ? "Chỉnh sửa kèo tìm đồng đội" : "Đăng kèo tuyển đồng đội"
+            modal === "edit"
+              ? "Chỉnh sửa kèo tìm đồng đội"
+              : "Đăng kèo tuyển đồng đội"
           }
           subtitle="Bóng đá sân 5 / sân 7 tại Cần Thơ."
           onClose={() => setModal(null)}

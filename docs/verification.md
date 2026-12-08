@@ -1,4 +1,13 @@
-# Kiểm tra bản ghép kèo ban đầu
+# Kiểm thử KèoThểThao
+
+## Task 1 — Nền tảng bóng đá, tài khoản và hồ sơ
+
+- Lint và build production của NestJS và Next.js đạt. Next.js tạo đủ các route điều hướng và route hồ sơ công khai.
+- 5 kiểm thử đơn vị đạt. 13 kết quả kiểm thử HTTP với PostgreSQL tạm đạt, gồm phân loại kèo, phạm vi bóng đá Cần Thơ, quyền sửa hồ sơ, giá trị hồ sơ mặc định, dữ liệu công khai và thao tác migration.
+- Kiểm thử HTTP cho đăng ký và khôi phục dùng phản hồi Twilio do bộ kiểm thử cung cấp. Kiểm thử bao phủ mã sai, mã đã dùng hoặc hết hiệu lực, phản hồi 503 từ nhà cung cấp, thiếu cấu hình và thu hồi phiên sau khi đổi mật khẩu.
+- Chưa nghiệm thu nhận SMS thật vì môi trường kiểm thử chưa có thông tin Twilio Verify. Sau khi cấu hình, bước nghiệm thu còn lại là đăng ký, yêu cầu lại mã để khôi phục mật khẩu và đăng nhập bằng mật khẩu mới với số thử được phép dùng.
+
+## Bản ghép kèo ban đầu
 
 Kết quả bên dưới thuộc bản trước khi giới hạn Cần Thơ và chuyển sang tài khoản số điện thoại.
 

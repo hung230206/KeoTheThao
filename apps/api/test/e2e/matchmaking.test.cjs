@@ -65,17 +65,29 @@ test(
     listener.close();
     await once(listener, "close");
     let logs = "";
-    server = spawn(process.execPath, ["dist/main.js"], {
-      cwd: apiRoot,
-      env: {
-        ...process.env,
-        NODE_ENV: "test",
-        DATABASE_NAME: database,
-        JWT_SECRET: randomBytes(48).toString("hex"),
-        PORT: String(port),
+    server = spawn(
+      process.execPath,
+      [
+        "--require",
+        path.join(__dirname, "twilio-transport.cjs"),
+        "dist/main.js",
+      ],
+      {
+        cwd: apiRoot,
+        env: {
+          ...process.env,
+          NODE_ENV: "test",
+          TRUST_PROXY: "loopback",
+          TWILIO_VERIFY_SERVICE: "VA" + "1".repeat(32),
+          TWILIO_API_KEY: "SK" + "2".repeat(32),
+          TWILIO_API_SECRET: "test-transport-only",
+          DATABASE_NAME: database,
+          JWT_SECRET: randomBytes(48).toString("hex"),
+          PORT: String(port),
+        },
+        stdio: ["ignore", "pipe", "pipe"],
       },
-      stdio: ["ignore", "pipe", "pipe"],
-    });
+    );
     server.stdout.on("data", (chunk) => {
       logs = (logs + chunk.toString()).slice(-8000);
     });
@@ -116,10 +128,24 @@ test(
         cookieHeader: response.headers.get("set-cookie"),
       };
     }
-    async function register(phoneNumber, name) {
+    const requestCode = (phoneNumber) =>
+      request("/auth/code", {
+        method: "POST",
+        headers: { "X-Forwarded-For": `192.0.2.${phoneNumber.slice(-3)}` },
+        body: { phoneNumber },
+      });
+    const validCode = "902631";
+    async function register(phoneNumber, name, profile = {}) {
+      assert.equal((await requestCode(phoneNumber)).status, 200);
       const result = await request("/auth/register", {
         method: "POST",
-        body: { phoneNumber, name, code: "123456", password: "TestTeam2026!" },
+        body: {
+          phoneNumber,
+          name,
+          code: validCode,
+          password: "TestTeam2026!",
+          ...profile,
+        },
       });
       assert.equal(result.status, 201, JSON.stringify(result.data));
       return result;
@@ -181,8 +207,12 @@ test(
       async () => {
         assert.equal(host.data.phoneNumber, "+84900000100");
         assert.equal("passwordHash" in host.data, false);
+        assert.equal(host.data.level, "all");
+        assert.equal(host.data.avatarUrl, null);
+        assert.deepEqual(host.data.preferredPositions, []);
         assert.match(host.cookieHeader, /HttpOnly/);
         assert.match(host.cookieHeader, /SameSite=Lax/);
+        assert.equal((await requestCode("0900000100")).status, 200);
         assert.equal(
           (
             await request("/auth/register", {
@@ -190,7 +220,7 @@ test(
               body: {
                 phoneNumber: "0900000100",
                 name: "Trùng",
-                code: "123456",
+                code: validCode,
                 password: "TestTeam2026!",
               },
             })
@@ -231,9 +261,77 @@ test(
             name: "Cầu thủ A",
             bio: "Thủ môn",
             sports: ["football"],
+            avatarUrl: "https://example.com/avatar.png",
+            age: 29,
+            gender: "other",
+            level: "advanced",
+            preferredPositions: ["GK", "DF"],
           },
         });
         assert.equal(profile.status, 200);
+        const profilePath = "/users/" + a.data.id;
+        const publicProfile = await request(profilePath);
+        assert.equal(publicProfile.status, 200);
+        assert.deepEqual(publicProfile.data, {
+          id: a.data.id,
+          name: "Cầu thủ A",
+          avatarUrl: "https://example.com/avatar.png",
+          age: 29,
+          gender: "other",
+          level: "advanced",
+          preferredPositions: ["GK", "DF"],
+        });
+        assert.equal(
+          (
+            await request(profilePath, {
+              method: "PATCH",
+              cookie: b.cookie,
+              body: { name: "Sai" },
+            })
+          ).status,
+          404,
+        );
+        assert.equal(
+          (
+            await request("/auth/me", {
+              method: "PATCH",
+              cookie: b.cookie,
+              body: { id: a.data.id, name: "Sai" },
+            })
+          ).status,
+          400,
+        );
+        assert.equal((await request("/users/" + randomUUID())).status, 404);
+
+        const invalid = await request("/auth/me", {
+          method: "PATCH",
+          cookie: a.cookie,
+          body: {
+            name: "Cầu thủ A",
+            avatarUrl: "javascript:alert(1)",
+            preferredPositions: ["GK", "GK"],
+          },
+        });
+        assert.equal(invalid.status, 400);
+        assert.deepEqual((await request(profilePath)).data, publicProfile.data);
+
+        const cleared = await request("/auth/me", {
+          method: "PATCH",
+          cookie: a.cookie,
+          body: {
+            name: "Cầu thủ A",
+            age: null,
+            gender: null,
+            avatarUrl: null,
+            preferredPositions: [],
+          },
+        });
+        assert.equal(cleared.status, 200);
+        assert.equal(cleared.data.level, "advanced");
+        assert.equal(cleared.data.age, null);
+        assert.equal(cleared.data.avatarUrl, null);
+        assert.equal(cleared.data.gender, null);
+        assert.deepEqual(cleared.data.preferredPositions, []);
         assert.equal(
           (
             await request("/auth/logout", {
@@ -335,7 +433,7 @@ test(
         assert.equal(found.status, 200);
         assert.equal(found.data.total, 1);
         assert.equal(found.data.items.length, 1);
-        assert.equal((await request("/matches?sport=tennis")).data.total, 0);
+        assert.equal((await request("/matches?sport=tennis")).status, 400);
         assert.equal((await request("/matches?q=%25")).data.total, 0);
         assert.equal((await request("/matches?limit=1000")).status, 400);
         assert.equal((await request("/matches/not-a-uuid")).status, 400);
@@ -356,11 +454,65 @@ test(
           (await post(matchBody({ sport: "badminton", pitchSize: 5 }))).status,
           400,
         );
-        const badminton = await post(
-          matchBody({ sport: "badminton", pitchSize: undefined }),
+        assert.equal(
+          (await post(matchBody({ sport: "badminton", pitchSize: undefined })))
+            .status,
+          400,
         );
-        assert.equal(badminton.status, 201);
-        assert.equal(badminton.data.pitchSize, null);
+        assert.equal((await request("/matches?sport=badminton")).status, 400);
+        assert.equal(
+          (await request("/matches?matchType=bad-type")).status,
+          400,
+        );
+        const fixture = await post(
+          matchBody({ title: "Kèo phạm vi kiểm thử" }),
+        );
+        assert.equal(fixture.status, 201);
+        const fixturePath = "/matches/" + fixture.data.id;
+        assert.equal(fixture.data.matchType, "teammate");
+        await db.query(
+          `UPDATE matches SET "matchType" = 'opponent' WHERE id = $1`,
+          [fixture.data.id],
+        );
+        assert.equal(
+          (await request("/matches?q=phạm vi kiểm thử")).data.total,
+          0,
+        );
+        assert.equal(
+          (await request("/matches?q=phạm vi kiểm thử&matchType=opponent")).data
+            .items[0].id,
+          fixture.data.id,
+        );
+        assert.equal(
+          (
+            await request(fixturePath + "/requests", {
+              method: "POST",
+              cookie: a.cookie,
+              body: { contactPhone: "0909888777" },
+            })
+          ).status,
+          400,
+        );
+        await db.query(
+          `UPDATE matches SET sport = 'badminton', "pitchSize" = NULL WHERE id = $1`,
+          [fixture.data.id],
+        );
+        assert.equal((await request(fixturePath)).status, 404);
+        assert.equal(
+          (await request(fixturePath + "/contact", { cookie: a.cookie }))
+            .status,
+          404,
+        );
+        assert.equal(
+          (await request("/matches?q=phạm vi kiểm thử&matchType=opponent")).data
+            .total,
+          0,
+        );
+        assert.ok(
+          !(
+            await request("/matches/mine", { cookie: host.cookie })
+          ).data.hosted.some((m) => m.id === fixture.data.id),
+        );
         const path = "/matches/" + match.id;
         const updated = await request(path, {
           method: "PATCH",
@@ -371,13 +523,13 @@ test(
         assert.equal((await request(path)).data.pitchSize, 7);
         assert.equal(
           (
-            await request("/matches/" + badminton.data.id, {
+            await request(fixturePath, {
               method: "PATCH",
               cookie: host.cookie,
-              body: { ...editBody(badminton.data), pitchSize: 7 },
+              body: { ...editBody(fixture.data), pitchSize: 7 },
             })
           ).status,
-          400,
+          404,
         );
       },
     );
@@ -719,6 +871,9 @@ test(
       "OTP and password reset revoke existing sessions",
       async () => {
         const phoneNumber = "0900000199";
+        const unavailable = await requestCode("0900000198");
+        assert.equal(unavailable.status, 503);
+        assert.match(unavailable.data.message, /Không gửi được SMS/);
         assert.equal(
           (
             await request("/auth/code", {
@@ -734,17 +889,33 @@ test(
             phoneNumber,
             name: "Kiểm thử OTP",
             password: "TestTeam2026!",
-            code: "654321",
+            code: "123456",
           },
         };
         assert.equal((await request("/auth/register", options)).status, 400);
-        const account = await register(phoneNumber, options.body.name);
+        const account = await register(phoneNumber, options.body.name, {
+          age: 24,
+          gender: "male",
+          level: "intermediate",
+          preferredPositions: ["MF", "FW"],
+        });
+        assert.equal(account.data.age, 24);
+        assert.equal(account.data.gender, "male");
+        assert.equal(account.data.level, "intermediate");
+        assert.deepEqual(account.data.preferredPositions, ["MF", "FW"]);
         const password = "NewTestTeam2026!";
+        const reset = (code) =>
+          request("/auth/reset", {
+            method: "POST",
+            body: { phoneNumber, code, password },
+          });
+        assert.equal((await reset(validCode)).status, 400);
+        assert.equal((await requestCode(phoneNumber)).status, 200);
         assert.equal(
           (
             await request("/auth/reset", {
               method: "POST",
-              body: { phoneNumber, code: "123456", password },
+              body: { phoneNumber, code: validCode, password },
             })
           ).status,
           200,
@@ -1032,8 +1203,11 @@ test(
         assert.equal(team5.data.fee, 0);
         assert.equal("contactPhone" in team5.data, false);
         assert.equal(
-          (await request(`/matches/${team5.data.id}/contact`, { cookie: a.cookie }))
-            .data.phoneNumber,
+          (
+            await request(`/matches/${team5.data.id}/contact`, {
+              cookie: a.cookie,
+            })
+          ).data.phoneNumber,
           "+84912345678",
         );
 
@@ -1068,7 +1242,13 @@ test(
           { ...matchBody({ capacity: undefined, recruitmentCount: 100 }) },
           { ...matchBody({ capacity: 10, recruitmentCount: 3 }) },
           { ...matchBody({ startsAt: "2030-06-10T19:00:00" }) }, // missing timezone
-          { ...matchBody({ matchType: "teammate", sport: "badminton", pitchSize: undefined }) },
+          {
+            ...matchBody({
+              matchType: "teammate",
+              sport: "badminton",
+              pitchSize: undefined,
+            }),
+          },
         ];
         for (const payload of badPayloads) {
           const res = await request("/matches", {
@@ -1151,7 +1331,10 @@ test(
         assert.equal(filtered.data.items[0].id, team5.data.id);
         assert.equal("contactPhone" in filtered.data.items[0], false);
         assert.equal((await request("/matches?pitchSize=6")).status, 400);
-        assert.equal((await request("/matches?from=2030-06-10T00:00:00")).status, 400);
+        assert.equal(
+          (await request("/matches?from=2030-06-10T00:00:00")).status,
+          400,
+        );
 
         // API-15: Opponent match rejects individual join / requests / withdraw endpoints.
         assert.equal(
@@ -1214,15 +1397,29 @@ test(
         assert.equal(joinedA.status, 201);
         assert.equal(joinedA.data.contactPhone, "+84944555666");
         // Unauthenticated requests/me & requests -> 401
-        assert.equal((await request(`/matches/${team5.data.id}/requests`)).status, 401);
-        assert.equal((await request(`/matches/${team5.data.id}/requests/me`)).status, 401);
+        assert.equal(
+          (await request(`/matches/${team5.data.id}/requests`)).status,
+          401,
+        );
+        assert.equal(
+          (await request(`/matches/${team5.data.id}/requests/me`)).status,
+          401,
+        );
         // Outsider (b) cannot see requests list (403) and gets 404 on requests/me
         assert.equal(
-          (await request(`/matches/${team5.data.id}/requests`, { cookie: b.cookie })).status,
+          (
+            await request(`/matches/${team5.data.id}/requests`, {
+              cookie: b.cookie,
+            })
+          ).status,
           403,
         );
         assert.equal(
-          (await request(`/matches/${team5.data.id}/requests/me`, { cookie: b.cookie })).status,
+          (
+            await request(`/matches/${team5.data.id}/requests/me`, {
+              cookie: b.cookie,
+            })
+          ).status,
           404,
         );
         // Owner (a) reads own request contactPhone
@@ -1267,7 +1464,8 @@ test(
             (decideRes.status === 409 && withdrawRes.status === 200),
           JSON.stringify({ decideRes, withdrawRes }),
         );
-        const afterRaceDetail = (await request(`/matches/${team5.data.id}`)).data;
+        const afterRaceDetail = (await request(`/matches/${team5.data.id}`))
+          .data;
         const afterRaceOwn = (
           await request(`/matches/${team5.data.id}/requests/me`, {
             cookie: a.cookie,
@@ -1289,8 +1487,11 @@ test(
         });
         assert.equal(editedContact.status, 200);
         assert.equal(
-          (await request(`/matches/${team5.data.id}/contact`, { cookie: a.cookie }))
-            .data.phoneNumber,
+          (
+            await request(`/matches/${team5.data.id}/contact`, {
+              cookie: a.cookie,
+            })
+          ).data.phoneNumber,
           "+84988111222",
         );
         assert.equal(
@@ -1300,26 +1501,36 @@ test(
 
         // Legacy fallback check: match with NULL contactPhone falls back to host.phoneNumber;
         // legacy join_request with NULL contactPhone returns null.
-        await db.query('UPDATE matches SET "contactPhone" = NULL WHERE id = $1', [
-          team7.data.id,
-        ]);
+        await db.query(
+          'UPDATE matches SET "contactPhone" = NULL WHERE id = $1',
+          [team7.data.id],
+        );
         assert.equal(
-          (await request(`/matches/${team7.data.id}/contact`, { cookie: a.cookie }))
-            .data.phoneNumber,
+          (
+            await request(`/matches/${team7.data.id}/contact`, {
+              cookie: a.cookie,
+            })
+          ).data.phoneNumber,
           "+84900000100",
         );
 
         // API-08 & API-09: Pending request can still be withdrawn after startsAt, whereas accepted cannot.
-        const latePending = await request(`/matches/${team7.data.id}/requests`, {
-          method: "POST",
-          cookie: b.cookie,
-          body: joinBody({ contactPhone: "0966555444" }),
-        });
-        const lateAccepted = await request(`/matches/${team7.data.id}/requests`, {
-          method: "POST",
-          cookie: c.cookie,
-          body: joinBody({ contactPhone: "0966555333" }),
-        });
+        const latePending = await request(
+          `/matches/${team7.data.id}/requests`,
+          {
+            method: "POST",
+            cookie: b.cookie,
+            body: joinBody({ contactPhone: "0966555444" }),
+          },
+        );
+        const lateAccepted = await request(
+          `/matches/${team7.data.id}/requests`,
+          {
+            method: "POST",
+            cookie: c.cookie,
+            body: joinBody({ contactPhone: "0966555333" }),
+          },
+        );
         assert.equal(latePending.status, 201);
         assert.equal(lateAccepted.status, 201);
         assert.equal(
@@ -1377,15 +1588,21 @@ test(
     await t.test(
       "login throttling also covers route casing and trailing slashes",
       async () => {
+        const address = "192.0.2.250";
         const options = {
           method: "POST",
+          headers: { "X-Forwarded-For": address },
           body: { phoneNumber: "0900000100", password: "wrong-password" },
         };
         assert.equal((await request("/AUTH/login/", options)).status, 401);
-        let last;
-        for (let i = 0; i < 31; i++)
-          last = await request("/AUTH/login/", options);
-        assert.equal(last.status, 429);
+        // Keep the test independent of the next minute boundary.
+        await db.query(
+          `INSERT INTO auth_limits (key, bucket, count)
+           SELECT $1, bucket, 30 FROM generate_series($2::bigint - 1, $2::bigint + 1) AS buckets(bucket)
+           ON CONFLICT (key, bucket) DO UPDATE SET count = EXCLUDED.count`,
+          [`login:${address}`, Math.floor(Date.now() / 60000)],
+        );
+        assert.equal((await request("/AUTH/login/", options)).status, 429);
       },
     );
     await t.test(
@@ -1395,8 +1612,32 @@ test(
           await db.query("SELECT count(*)::int AS total FROM matches")
         )[0].total;
         assert.ok(beforeMatches > 0);
-        // API-17: Revert only TeammateContracts while rows exist, then reapply and verify zero data loss.
+        // Both branches have a migration with this timestamp. Roll back both, then
+        // reproduce a profile preview that already has the shared match type.
         await db.undoLastMigration();
+        await db.undoLastMigration();
+        const migrations = db.migrations;
+        try {
+          db.migrations = migrations.filter(
+            (migration) =>
+              migration.constructor.name !== "TeammateContracts1793059206000",
+          );
+          await db.runMigrations();
+          await db.query(`
+            ALTER TABLE matches ADD COLUMN "matchType" varchar(20) NOT NULL DEFAULT 'teammate',
+              ADD CONSTRAINT matches_match_type_check
+                CHECK ("matchType" IN ('teammate','opponent'));
+          `);
+          await db.query(
+            `UPDATE matches SET "matchType" = 'opponent' WHERE id = $1`,
+            [match.id],
+          );
+          await db.query("UPDATE users SET age = 28 WHERE id = $1", [
+            host.data.id,
+          ]);
+        } finally {
+          db.migrations = migrations;
+        }
         await db.runMigrations();
         const afterUpgrade = (
           await db.query(
@@ -1407,7 +1648,12 @@ test(
           )
         )[0];
         assert.equal(afterUpgrade.total, beforeMatches);
-        assert.equal(afterUpgrade.teammate_count, beforeMatches);
+        assert.equal(afterUpgrade.teammate_count, beforeMatches - 1);
+        const [profile] = await db.query(
+          "SELECT age FROM users WHERE id = $1",
+          [host.data.id],
+        );
+        assert.equal(profile.age, 28);
         assert.equal(afterUpgrade.null_contacts, beforeMatches);
         await db.query(
           "UPDATE users SET email = id::text || '@test.invalid' WHERE email IS NULL",

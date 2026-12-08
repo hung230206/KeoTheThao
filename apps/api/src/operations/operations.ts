@@ -64,10 +64,12 @@ export class OperationsController {
   async inbox(@CurrentUser() userId: string) {
     return this.db.query(
       `
-      SELECT id, "matchId", event, title, "createdAt", "readAt" FROM notifications
-      WHERE "userId" = $1 ORDER BY "createdAt" DESC, id DESC LIMIT 50
+      SELECT n.id, n."matchId", n.event, n.title, n."createdAt", n."readAt"
+      FROM notifications n JOIN matches m ON m.id = n."matchId"
+      WHERE n."userId" = $1 AND m.city = $2 AND m.sport = 'football'
+      ORDER BY n."createdAt" DESC, n.id DESC LIMIT 50
     `,
-      [userId],
+      [userId, MARKET_CITY],
     );
   }
 
@@ -95,7 +97,7 @@ export class OperationsController {
     const [report] = await this.db.query<{ id: string }[]>(
       `
       INSERT INTO match_reports ("userId", "matchId", reason)
-      SELECT $1, id, $3 FROM matches WHERE id = $2 AND city = $4 AND NOT hidden
+      SELECT $1, id, $3 FROM matches WHERE id = $2 AND city = $4 AND sport = 'football' AND NOT hidden
       ON CONFLICT ("userId", "matchId") DO UPDATE SET reason = match_reports.reason RETURNING id
     `,
       [userId, id, dto.reason, MARKET_CITY],
@@ -117,7 +119,7 @@ export class OperationsController {
       `
       SELECT r.id, r."matchId", r.reason, r."createdAt", m.title
       FROM match_reports r JOIN matches m ON m.id = r."matchId"
-      WHERE r.status = 'pending' AND m.city = $1 ORDER BY r."createdAt" LIMIT 50
+      WHERE r.status = 'pending' AND m.city = $1 AND m.sport = 'football' ORDER BY r."createdAt" LIMIT 50
     `,
       [MARKET_CITY],
     );
@@ -140,7 +142,7 @@ export class OperationsController {
       );
       if (!report) throw new NotFoundException("Không tìm thấy báo cáo.");
       const match = await manager.findOne(Match, {
-        where: { id: report.matchId, city: MARKET_CITY },
+        where: { id: report.matchId, city: MARKET_CITY, sport: "football" },
         lock: { mode: "pessimistic_write" },
       });
       if (!match) throw new NotFoundException("Không tìm thấy kèo.");

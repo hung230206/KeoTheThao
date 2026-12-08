@@ -6,9 +6,17 @@ import {
   getMatchTimeLabel,
   getMatchTimeStatus,
   getRecruitmentCount,
+  tomorrowEveningInVietnam,
   validateVietnamPhone,
+  vietnamDateTimeValue,
   vietnamDayRange,
 } from "../src/lib/match-time.ts";
+
+test("match forms use Vietnam local time across a UTC date boundary", () => {
+  const now = new Date("2026-12-31T18:30:00Z");
+  assert.equal(vietnamDateTimeValue(now), "2027-01-01T01:30");
+  assert.equal(tomorrowEveningInVietnam(now.getTime()), "2027-01-02T19:00");
+});
 
 test("match time status respects exact start and end boundaries and status precedence", () => {
   const startsAt = "2026-12-20T19:00:00+07:00";

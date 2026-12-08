@@ -4,18 +4,14 @@ import { api, levels, type Match } from "../../lib/api";
 import {
   CAN_THO_DISTRICTS,
   getRecruitmentCount,
+  tomorrowEveningInVietnam,
   validateVietnamPhone,
+  vietnamDateTimeValue,
 } from "../../lib/match-time";
 import { Icon } from "../icons";
 
 const describeError = (error: unknown) =>
   error instanceof Error ? error.message : "Có lỗi xảy ra. Vui lòng thử lại.";
-
-function localDateTimeValue(date: Date) {
-  return new Date(date.getTime() - date.getTimezoneOffset() * 60000)
-    .toISOString()
-    .slice(0, 16);
-}
 
 export function TeammateMatchForm({
   initial,
@@ -36,11 +32,7 @@ export function TeammateMatchForm({
   >([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [tomorrow] = useState(() => {
-    const date = new Date(Date.now() + 86400000);
-    date.setHours(19, 0, 0, 0);
-    return date;
-  });
+  const [tomorrow] = useState(tomorrowEveningInVietnam);
 
   useEffect(() => {
     if (!initial) return;
@@ -102,7 +94,7 @@ export function TeammateMatchForm({
 
     const formData = new FormData(event.currentTarget);
     const startsAtRaw = String(formData.get("startsAt") ?? "");
-    const startsAtDate = new Date(startsAtRaw);
+    const startsAtDate = new Date(`${startsAtRaw}+07:00`);
     if (Number.isNaN(startsAtDate.getTime())) {
       setError("Thời gian bắt đầu không hợp lệ.");
       return;
@@ -198,14 +190,16 @@ export function TeammateMatchForm({
           </select>
         </label>
         <label>
-          Giờ bắt đầu
+          Giờ bắt đầu (giờ Việt Nam)
           <input
             name="startsAt"
             type="datetime-local"
-            defaultValue={localDateTimeValue(
-              initial ? new Date(initial.startsAt) : tomorrow,
-            )}
-            min={localDateTimeValue(new Date())}
+            defaultValue={
+              initial
+                ? vietnamDateTimeValue(new Date(initial.startsAt))
+                : tomorrow
+            }
+            min={vietnamDateTimeValue(new Date())}
             required
           />
         </label>
@@ -384,10 +378,7 @@ export function TeammateMatchForm({
           {error}
         </p>
       )}
-      <button
-        className="button primary full"
-        disabled={busy || loadingContact}
-      >
+      <button className="button primary full" disabled={busy || loadingContact}>
         {busy
           ? "Đang lưu…"
           : initial

@@ -66,6 +66,19 @@ export function getMatchTimeBoundaries(match: {
   return [startMs, startMs + match.durationMinutes * 60_000];
 }
 
+const vietnamOffsetMs = 7 * 60 * 60 * 1000;
+
+export function vietnamDateTimeValue(date: Date) {
+  return new Date(date.getTime() + vietnamOffsetMs).toISOString().slice(0, 16);
+}
+
+export function tomorrowEveningInVietnam(now = Date.now()) {
+  const date = new Date(now + vietnamOffsetMs);
+  date.setUTCDate(date.getUTCDate() + 1);
+  date.setUTCHours(19, 0, 0, 0);
+  return date.toISOString().slice(0, 16);
+}
+
 export function vietnamDayRange(
   dateStr: string,
 ): { from: string; to: string } | null {

@@ -14,6 +14,7 @@ import { OperationsController } from "./operations/operations";
 import { AuthService } from "./auth/auth.service";
 import { AuthGuard } from "./auth/auth";
 import { AuthController } from "./auth/auth.controller";
+import { UsersController } from "./auth/users.controller";
 import { MatchesController } from "./matches/matches.controller";
 import { MatchesService } from "./matches/matches.service";
 
@@ -45,6 +46,7 @@ import { MatchesService } from "./matches/matches.service";
   controllers: [
     AppController,
     AuthController,
+    UsersController,
     MatchesController,
     OperationsController,
   ],

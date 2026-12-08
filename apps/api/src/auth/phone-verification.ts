@@ -13,7 +13,6 @@ export class PhoneVerification {
       );
   }
   async send(phoneNumber: string) {
-    if (this.local()) return;
     const response = await this.request("Verifications", {
       To: phoneNumber,
       Channel: "sms",
@@ -25,7 +24,6 @@ export class PhoneVerification {
   }
 
   async check(phoneNumber: string, code: string) {
-    if (this.local()) return code === "123456";
     const response = await this.request("VerificationCheck", {
       To: phoneNumber,
       Code: code,
@@ -35,16 +33,14 @@ export class PhoneVerification {
       throw new ServiceUnavailableException(
         "Chưa thể xác thực SMS. Vui lòng thử lại.",
       );
-    const result = (await response.json()) as { status?: string };
+    const result = (await response.json().catch(() => null)) as {
+      status?: string;
+    } | null;
+    if (!result?.status)
+      throw new ServiceUnavailableException(
+        "Dịch vụ SMS trả về phản hồi không hợp lệ.",
+      );
     return result.status === "approved";
-  }
-
-  private local() {
-    return (
-      process.env.NODE_ENV === "test" ||
-      (process.env.NODE_ENV === "development" &&
-        process.env.LOCAL_SMS_TEST === "true")
-    );
   }
 
   private credentials() {

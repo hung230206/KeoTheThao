@@ -38,11 +38,11 @@ export class AuthService {
   }
 
   async register(dto: RegisterDto) {
-    await this.verifyCode(dto.phoneNumber, dto.code);
+    const { code, password, ...profile } = dto;
+    await this.verifyCode(dto.phoneNumber, code);
     const user = this.users.create({
-      phoneNumber: dto.phoneNumber,
-      name: dto.name,
-      passwordHash: await hashPassword(dto.password),
+      ...profile,
+      passwordHash: await hashPassword(password),
       sports: [],
     });
     try {
@@ -128,17 +128,34 @@ export class AuthService {
     return { message: "Đã đổi mật khẩu. Vui lòng đăng nhập lại." };
   }
 
-  private safe(user: User) {
+  private publicFields(user: User) {
     return {
       id: user.id,
-      phoneNumber: user.phoneNumber,
       name: user.name,
+      avatarUrl: user.avatarUrl,
+      age: user.age,
+      gender: user.gender,
+      level: user.level,
+      preferredPositions: user.preferredPositions,
+    };
+  }
+
+  private safe(user: User) {
+    return {
+      ...this.publicFields(user),
+      phoneNumber: user.phoneNumber,
       city: user.city,
       bio: user.bio,
       sports: user.sports,
       moderator: user.moderator,
       createdAt: user.createdAt,
     };
+  }
+
+  async publicProfile(id: string) {
+    const user = await this.users.findOneBy({ id });
+    if (!user) throw new NotFoundException("Không tìm thấy hồ sơ.");
+    return this.publicFields(user);
   }
 
   async me(id: string) {
