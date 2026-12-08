@@ -1,24 +1,27 @@
-export const sports = [
-  { id: "football", name: "Bóng đá", short: "Bóng đá", color: "green" },
-  { id: "badminton", name: "Cầu lông", short: "Cầu lông", color: "purple" },
-  { id: "basketball", name: "Bóng rổ", short: "Bóng rổ", color: "orange" },
-  {
-    id: "volleyball",
-    name: "Bóng chuyền",
-    short: "Bóng chuyền",
-    color: "blue",
-  },
-  { id: "tennis", name: "Tennis", short: "Tennis", color: "yellow" },
-  { id: "pickleball", name: "Pickleball", short: "Pickleball", color: "pink" },
-] as const;
+export const footballPositions = {
+  GK: "Thủ môn",
+  DF: "Hậu vệ",
+  MF: "Tiền vệ",
+  FW: "Tiền đạo",
+};
+export const genders = { male: "Nam", female: "Nữ", other: "Khác" };
 export const levels = {
   all: "Mọi trình độ",
   beginner: "Mới bắt đầu",
   intermediate: "Trung bình",
   advanced: "Nâng cao",
 };
-export type SportId = (typeof sports)[number]["id"];
+export type SportId = "football";
 export type Level = keyof typeof levels;
+export type PublicProfile = {
+  id: string;
+  name: string;
+  avatarUrl: string | null;
+  age: number | null;
+  gender: keyof typeof genders | null;
+  level: Level;
+  preferredPositions: (keyof typeof footballPositions)[];
+};
 export type User = {
   id: string;
   name: string;
@@ -29,6 +32,7 @@ export type User = {
   reputation?: { average: number; count: number } | null;
   bio?: string;
 };
+export type Account = User & PublicProfile;
 export type Position = {
   id: string;
   name: string;
@@ -41,6 +45,7 @@ export type Match = {
   host: User;
   title: string;
   sport: SportId;
+  matchType: "teammate" | "opponent";
   pitchSize: 5 | 7 | null;
   level: Level;
   city: string;
@@ -108,8 +113,7 @@ export async function api<T>(
 }
 export const money = (fee: number) =>
   fee === 0 ? "Miễn phí" : new Intl.NumberFormat("vi-VN").format(fee) + "đ";
-export const sportInfo = (id: SportId) =>
-  sports.find((s) => s.id === id) ?? sports[0];
+
 export const dateLabel = (date: string) =>
   new Intl.DateTimeFormat("vi-VN", {
     weekday: "short",

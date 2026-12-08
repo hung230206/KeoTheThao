@@ -10,6 +10,7 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  IsUrl,
   Max,
   MaxLength,
   Min,
@@ -18,23 +19,29 @@ import {
   ValidateNested,
 } from "class-validator";
 import {
+  FOOTBALL_POSITIONS,
+  GENDERS,
   LEVELS,
+  MATCH_TYPES,
   PITCH_SIZES,
-  SPORTS,
+  type FootballPosition,
+  type Gender,
   type Level,
+  type MatchType,
   type PitchSize,
-  type Sport,
 } from "./constants";
 
 const trim = ({ value }: { value: unknown }) =>
   typeof value === "string" ? value.trim() : value;
 
+const normalizePhone = ({ value }: { value: unknown }) => {
+  if (typeof value !== "string") return value;
+  const compact = value.trim().replace(/[ .-]/g, "");
+  return compact.startsWith("0") ? "+84" + compact.slice(1) : compact;
+};
+
 export class PhoneDto {
-  @Transform(({ value }: { value: unknown }) => {
-    if (typeof value !== "string") return value;
-    const compact = value.trim().replace(/[ .-]/g, "");
-    return compact.startsWith("0") ? "+84" + compact.slice(1) : compact;
-  })
+  @Transform(normalizePhone)
   @Matches(/^\+84[35789]\d{8}$/, {
     message: "Số điện thoại Việt Nam không hợp lệ.",
   })
@@ -43,21 +50,58 @@ export class PhoneDto {
 export class LoginDto extends PhoneDto {
   @IsString() @MinLength(8) @MaxLength(128) password: string;
 }
-export class RegisterDto extends LoginDto {
-  @Matches(/^\d{6}$/) code: string;
-  @Transform(trim) @IsString() @MinLength(2) @MaxLength(80) name: string;
-}
 export class ResetPasswordDto extends LoginDto {
   @Matches(/^\d{6}$/) code: string;
 }
-export class ProfileDto {
+class ProfileFieldsDto {
   @Transform(trim) @IsString() @MinLength(2) @MaxLength(80) name: string;
-  @Transform(trim) @IsString() @MaxLength(500) bio: string;
+
+  @IsOptional()
+  @Transform(trim)
+  @MaxLength(2048)
+  @IsUrl({
+    protocols: ["http", "https"],
+    require_protocol: true,
+    disallow_auth: true,
+  })
+  avatarUrl?: string | null;
+
+  @IsOptional() @IsInt() @Min(1) @Max(120) age?: number | null;
+  @IsOptional() @IsIn(GENDERS) gender?: Gender | null;
+
+  @ValidateIf((_dto: unknown, value: unknown) => value !== undefined)
+  @IsIn(LEVELS)
+  level?: Level;
+
+  @ValidateIf((_dto: unknown, value: unknown) => value !== undefined)
   @IsArray()
-  @ArrayMaxSize(6)
   @ArrayUnique()
-  @IsIn(SPORTS, { each: true })
-  sports: Sport[];
+  @IsIn(FOOTBALL_POSITIONS, { each: true })
+  preferredPositions?: FootballPosition[];
+}
+
+export class RegisterDto extends ProfileFieldsDto {
+  @Transform(normalizePhone)
+  @Matches(/^\+84[35789]\d{8}$/, {
+    message: "Số điện thoại Việt Nam không hợp lệ.",
+  })
+  phoneNumber: string;
+  @IsString() @MinLength(8) @MaxLength(128) password: string;
+  @Matches(/^\d{6}$/) code: string;
+}
+
+export class ProfileDto extends ProfileFieldsDto {
+  @ValidateIf((_dto: unknown, value: unknown) => value !== undefined)
+  @Transform(trim)
+  @IsString()
+  @MaxLength(500)
+  bio?: string;
+
+  @ValidateIf((_dto: unknown, value: unknown) => value !== undefined)
+  @IsArray()
+  @ArrayMaxSize(1)
+  @IsIn(["football"], { each: true })
+  sports?: "football"[];
 }
 export class PositionDto {
   @Transform(trim) @IsString() @MinLength(2) @MaxLength(60) name: string;
@@ -65,7 +109,7 @@ export class PositionDto {
 }
 export class MatchDto {
   @Transform(trim) @IsString() @MinLength(5) @MaxLength(120) title: string;
-  @IsIn(SPORTS) sport: Sport;
+  @IsIn(["football"]) sport: "football";
   @ValidateIf((_dto: unknown, value: unknown) => value !== undefined)
   @IsIn(PITCH_SIZES, { message: "Chọn sân bóng đá 5 hoặc 7 người." })
   pitchSize?: PitchSize;
@@ -113,7 +157,8 @@ export class StatusDto {
   @IsIn(["cancelled", "completed"]) status: "cancelled" | "completed";
 }
 export class ListMatchesDto {
-  @IsOptional() @IsIn(SPORTS) sport?: Sport;
+  @IsOptional() @IsIn(["football"]) sport?: "football";
+  @IsOptional() @IsIn(MATCH_TYPES) matchType?: MatchType;
   @IsOptional() @IsIn(LEVELS) level?: Level;
   @IsOptional() @Transform(trim) @IsString() @MaxLength(120) q?: string;
   @IsOptional() @IsISO8601({ strict: true }) from?: string;

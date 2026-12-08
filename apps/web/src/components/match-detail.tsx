@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import {
   api,
@@ -7,14 +8,13 @@ import {
   levels,
   money,
   requestLabels,
-  sportInfo,
   timeLabel,
   type HostRequest,
   type JoinRequest,
   type Match,
   type User,
 } from "../lib/api";
-import { Icon, SportIcon } from "./icons";
+import { Icon, FootballIcon } from "./icons";
 import { HostContact, MatchRating, Reputation } from "./match-reputation";
 import { ReportMatch } from "./community";
 import { useNow } from "../lib/use-now";
@@ -48,6 +48,7 @@ export function MatchDetail({
     "cancelled" | "completed" | "withdraw" | null
   >(null);
   const isHost = match.hostId === user?.id;
+  const teammate = initial.matchType === "teammate";
   const now = useNow();
   const withdrawTime = newWithdrawTime ?? ownRequest?.withdrawAvailableAt;
   const canWithdraw = !!withdrawTime && new Date(withdrawTime).getTime() <= now;
@@ -63,7 +64,7 @@ export function MatchDetail({
     generalSlots - (match.playerCount - 1 - allocatedFilled),
   );
   useEffect(() => {
-    if (!isHost) return;
+    if (!isHost || !teammate) return;
     let active = true;
     api<HostRequest[]>(`/matches/${initial.id}/requests`)
       .then((data) => {
@@ -75,7 +76,7 @@ export function MatchDetail({
     return () => {
       active = false;
     };
-  }, [initial.id, isHost]);
+  }, [initial.id, isHost, teammate]);
   async function action(
     path: string,
     method: string,
@@ -90,7 +91,7 @@ export function MatchDetail({
         ...(body ? { body: JSON.stringify(body) } : {}),
       });
       setMatch(await api<Match>(`/matches/${match.id}`));
-      if (isHost)
+      if (isHost && teammate)
         setRequests(await api<HostRequest[]>(`/matches/${match.id}/requests`));
       if (nextStatus) {
         if (nextStatus === "pending")
@@ -107,7 +108,7 @@ export function MatchDetail({
       setBusy(false);
     }
   }
-  const info = sportInfo(match.sport);
+
   return (
     <div className="detail">
       <div className="share-line">
@@ -132,10 +133,10 @@ export function MatchDetail({
           {shared ? "Đã sao chép liên kết" : "Chia sẻ kèo"}
         </button>
       </div>
-      <div className={`detail-banner ${info.color}`}>
-        <SportIcon sport={match.sport} size={58} />
+      <div className="detail-banner green">
+        <FootballIcon size={58} />
         <div>
-          <span className="sport-label">{info.name}</span>
+          <span className="sport-label">Bóng đá</span>
           <p>
             {levels[match.level]}
             {match.pitchSize && ` · Sân ${match.pitchSize} người`}
@@ -196,7 +197,9 @@ export function MatchDetail({
         <div className="host-line">
           <span className="avatar">{initials(match.host.name)}</span>
           <span>
-            <strong>{match.host.name}</strong>
+            <Link className="profile-link" href={`/users/${match.host.id}`}>
+              {match.host.name}
+            </Link>
             <small>Chủ kèo · {match.host.city}</small>
             <Reputation user={match.host} />
           </span>
@@ -205,7 +208,7 @@ export function MatchDetail({
           )}
         </div>
       </section>
-      {!!match.positions.length && (
+      {teammate && !!match.positions.length && (
         <section className="detail-section">
           <h3>Đội hình đang tìm</h3>
           <div className="position-tags">
@@ -220,25 +223,28 @@ export function MatchDetail({
           </div>
         </section>
       )}
-      <section className="detail-section">
-        <h3>
-          Đồng đội đã có mặt{" "}
-          <span className="muted">({match.playerCount})</span>
-        </h3>
-        <div className="roster">
-          {match.participants.map((p) => (
-            <div key={p.id}>
-              <span className="avatar small">{initials(p.name)}</span>
-              <span>
-                {p.name}
-                {p.id === match.hostId && <small>Chủ kèo</small>}
-                {p.id !== match.hostId && <Reputation user={p} />}
-              </span>
-            </div>
-          ))}
-        </div>
-      </section>
-      {user &&
+      {teammate && (
+        <section className="detail-section">
+          <h3>
+            Đồng đội đã có mặt{" "}
+            <span className="muted">({match.playerCount})</span>
+          </h3>
+          <div className="roster">
+            {match.participants.map((p) => (
+              <div key={p.id}>
+                <span className="avatar small">{initials(p.name)}</span>
+                <span>
+                  {p.name}
+                  {p.id === match.hostId && <small>Chủ kèo</small>}
+                  {p.id !== match.hostId && <Reputation user={p} />}
+                </span>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+      {teammate &&
+        user &&
         match.status === "completed" &&
         match.participants.some((p) => p.id === user.id) &&
         match.participants.length > 1 && (
@@ -259,7 +265,7 @@ export function MatchDetail({
           {error}
         </p>
       )}
-      {isHost ? (
+      {!teammate ? null : isHost ? (
         <section className="detail-section host-management">
           <div className="section-title">
             <h3>

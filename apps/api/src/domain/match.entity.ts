@@ -9,7 +9,13 @@ import {
   PrimaryGeneratedColumn,
 } from "typeorm";
 import { User } from "./user.entity";
-import type { Level, MatchStatus, PitchSize, Sport } from "./constants";
+import type {
+  Level,
+  MatchStatus,
+  MatchType,
+  PitchSize,
+  Sport,
+} from "./constants";
 
 @Entity("matches")
 @Index("matches_status_starts_at", ["status", "startsAt"])
@@ -22,6 +28,7 @@ import type { Level, MatchStatus, PitchSize, Sport } from "./constants";
   "matches_level_check",
   "level IN ('all','beginner','intermediate','advanced')",
 )
+@Check("matches_match_type_check", `"matchType" IN ('teammate','opponent')`)
 @Check("matches_status_check", "status IN ('open','cancelled','completed')")
 @Check(
   "matches_pitch_size_check",
@@ -42,6 +49,8 @@ export class Match {
   host: User;
   @Column({ length: 120 }) title: string;
   @Column({ type: "varchar", length: 20 }) sport: Sport;
+  @Column({ type: "varchar", length: 20, default: "teammate" })
+  matchType: MatchType;
   @Column({ type: "varchar", length: 20, default: "all" }) level: Level;
   @Column({ type: "smallint", nullable: true }) pitchSize: PitchSize | null;
   @Column({ length: 80 }) city: string;

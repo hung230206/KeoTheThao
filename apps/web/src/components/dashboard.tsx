@@ -1,36 +1,61 @@
 "use client";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useNow } from "../lib/use-now";
 import {
   api,
   dateLabel,
-  initials,
   levels,
   requestLabels,
-  sports,
   timeLabel,
   type Match,
   type Mine,
-  type User,
+  type Account,
 } from "../lib/api";
-import { Icon, SportIcon, type IconName } from "./icons";
+import { Icon, FootballIcon, type IconName } from "./icons";
 import { MatchCard } from "./match-card";
 import { Modal } from "./modal";
 import { AuthForm, MatchForm, ProfileForm } from "./forms";
 import { CommunityPanel } from "./community";
 import { MatchDetail } from "./match-detail";
+import { ProfileAvatar, ProfileTags, PublicUserProfile } from "./user-profile";
 
-type View = "discover" | "mine" | "profile";
+const navigation = [
+  {
+    id: "discover",
+    href: "/tim-dong-doi",
+    title: "Tìm đồng đội",
+    icon: "users",
+  },
+  { id: "opponent", href: "/tim-doi-thu", title: "Tìm đối thủ", icon: "grid" },
+  { id: "mine", href: "/keo-cua-toi", title: "Kèo của tôi", icon: "calendar" },
+  { id: "history", href: "/lich-su", title: "Lịch sử", icon: "clock" },
+  { id: "profile", href: "/ho-so", title: "Hồ sơ", icon: "user" },
+] as const satisfies readonly {
+  id: string;
+  href: string;
+  title: string;
+  icon: IconName;
+}[];
+type View = (typeof navigation)[number]["id"] | "publicProfile";
 type Page = { items: Match[]; total: number; page: number; limit: number };
 const emptyMine: Mine = { hosted: [], requests: [] };
 
-export default function Dashboard() {
+export default function Dashboard({
+  view = "discover",
+  profileId,
+}: {
+  view?: View;
+  profileId?: string;
+}) {
   const now = useNow();
-  const [view, setView] = useState<View>("discover");
-  const [user, setUser] = useState<User | null>(null);
+  const router = useRouter();
+  const searching = view === "discover" || view === "opponent";
+  const [user, setUser] = useState<Account | null>(null);
   const [sessionReady, setSessionReady] = useState(false);
   const [mine, setMine] = useState<Mine>(emptyMine);
-  const [mineLoading, setMineLoading] = useState(false);
+  const [mineLoading, setMineLoading] = useState(true);
   const [mineError, setMineError] = useState("");
   const [tab, setTab] = useState<"hosted" | "requests">("hosted");
   const [modal, setModal] = useState<
@@ -38,7 +63,6 @@ export default function Dashboard() {
   >(null);
   const [selected, setSelected] = useState<Match | null>(null);
   const [editMatch, setEditMatch] = useState<Match | undefined>();
-  const [sport, setSport] = useState("");
   const [level, setLevel] = useState("");
   const [date, setDate] = useState("");
   const [available, setAvailable] = useState(false);
@@ -53,7 +77,7 @@ export default function Dashboard() {
   const [revision, setRevision] = useState(0);
   const sequence = useRef(0);
   useEffect(() => {
-    api<User>("/auth/me")
+    api<Account>("/auth/me")
       .then(setUser)
       .catch(() => {})
       .finally(() => setSessionReady(true));
@@ -109,12 +133,13 @@ export default function Dashboard() {
     };
   }, [user, revision]);
   useEffect(() => {
+    if (!searching) return;
     let active = true;
     async function load() {
       setLoading(true);
       setError("");
       const params = new URLSearchParams({ page: String(page), sort });
-      if (sport) params.set("sport", sport);
+      params.set("matchType", view === "opponent" ? "opponent" : "teammate");
       if (level) params.set("level", level);
       if (query) params.set("q", query);
       if (available) params.set("available", "true");
@@ -140,7 +165,7 @@ export default function Dashboard() {
     return () => {
       active = false;
     };
-  }, [sport, level, date, query, available, page, sort, revision]);
+  }, [searching, view, level, date, query, available, page, sort, revision]);
   function refresh() {
     setRevision((r) => r + 1);
   }
@@ -167,7 +192,7 @@ export default function Dashboard() {
       await api("/auth/logout", { method: "POST" });
       setUser(null);
       setMine(emptyMine);
-      setView("discover");
+      router.push("/tim-dong-doi");
       setSelected(null);
       notify("Đã đăng xuất. Hẹn gặp lại trên sân!");
     } catch (err) {
@@ -182,7 +207,6 @@ export default function Dashboard() {
     setModal("create");
   }
   function reset() {
-    setSport("");
     setLevel("");
     setDate("");
     setSearch("");
@@ -200,19 +224,29 @@ export default function Dashboard() {
     (sum, m) => sum + (m.pendingCount ?? 0),
     0,
   );
-  const filtersActive = !!(level || date || search || available || sport);
-  const navigation: { id: View; title: string; icon: IconName }[] = [
-    { id: "discover", title: "Khám phá kèo", icon: "grid" },
-    { id: "mine", title: "Kèo của tôi", icon: "calendar" },
-    { id: "profile", title: "Hồ sơ cá nhân", icon: "user" },
-  ];
+  const filtersActive = !!(level || date || search || available);
+  const history =
+    view === "history"
+      ? [
+          ...mine.hosted,
+          ...mine.requests
+            .filter((r) => r.status === "accepted")
+            .map((r) => r.match),
+        ]
+          .filter(
+            (m) =>
+              m.status !== "open" ||
+              new Date(m.startsAt).getTime() + m.durationMinutes * 60000 <= now,
+          )
+          .sort((a, b) => b.startsAt.localeCompare(a.startsAt))
+      : [];
   return (
     <div className="app-shell">
       <aside className="sidebar">
-        <button
+        <Link
           className="brand"
           aria-label="KeoTheThao trang chủ"
-          onClick={() => setView("discover")}
+          href="/tim-dong-doi"
         >
           <span className="brand-mark">
             k<span>.</span>
@@ -220,15 +254,15 @@ export default function Dashboard() {
           <span>
             Kèo<span>Thể Thao</span>
           </span>
-        </button>
+        </Link>
         <p className="sidebar-caption">CHƠI CÙNG NHAU</p>
         <nav aria-label="Điều hướng chính">
           {navigation.map((n) => (
-            <button
+            <Link
+              href={n.href}
               key={n.id}
               className={`nav-item ${view === n.id ? "active" : ""}`}
               aria-label={n.title}
-              onClick={() => setView(n.id)}
               aria-current={view === n.id ? "page" : undefined}
             >
               <Icon name={n.icon} />
@@ -236,7 +270,7 @@ export default function Dashboard() {
               {n.id === "mine" && pendingCount > 0 && (
                 <span className="nav-count">{pendingCount}</span>
               )}
-            </button>
+            </Link>
           ))}
         </nav>
         <div className="sidebar-bottom">
@@ -257,7 +291,7 @@ export default function Dashboard() {
           ) : (
             <div className="sidebar-note">
               <span className="mini-court" aria-hidden="true">
-                <SportIcon sport="football" size={30} />
+                <FootballIcon size={30} />
               </span>
               <strong>
                 Một kèo hay,
@@ -272,9 +306,9 @@ export default function Dashboard() {
               <button
                 className="account-button"
                 aria-label={`Hồ sơ của ${user.name}`}
-                onClick={() => setView("profile")}
+                onClick={() => router.push("/ho-so")}
               >
-                <span className="avatar">{initials(user.name)}</span>
+                <ProfileAvatar user={user} />
                 <span>
                   <strong>{user.name}</strong>
                   <small>Hồ sơ của bạn</small>
@@ -304,7 +338,10 @@ export default function Dashboard() {
           <div className="breadcrumb">
             Sân chơi Cần Thơ
             <Icon name="chevron" size={14} />
-            <strong>{navigation.find((n) => n.id === view)?.title}</strong>
+            <strong>
+              {navigation.find((n) => n.id === view)?.title ??
+                "Hồ sơ công khai"}
+            </strong>
           </div>
           <div className="header-actions">
             <span className="timezone">Giờ Việt Nam · UTC+7</span>
@@ -313,26 +350,29 @@ export default function Dashboard() {
                 Đăng nhập
               </button>
             )}
-            <button className="button primary" onClick={create}>
-              <Icon name="plus" size={18} />
-              Tạo kèo mới
-            </button>
+            {view !== "opponent" && (
+              <button className="button primary" onClick={create}>
+                <Icon name="plus" size={18} />
+                Tạo kèo mới
+              </button>
+            )}
           </div>
         </header>
         <nav className="mobile-nav" aria-label="Điều hướng di động">
           {navigation.map((n) => (
-            <button
+            <Link
+              href={n.href}
               key={n.id}
               className={view === n.id ? "active" : ""}
-              onClick={() => setView(n.id)}
+              aria-current={view === n.id ? "page" : undefined}
             >
               <Icon name={n.icon} size={18} />
               {n.title}
-            </button>
+            </Link>
           ))}
         </nav>
         <main className="main-content" id="main-content">
-          {view === "discover" && (
+          {searching && (
             <>
               <div className="page-heading">
                 <div>
@@ -341,14 +381,17 @@ export default function Dashboard() {
                     KẾT NỐI ĐAM MÊ, CHƠI HẾT MÌNH
                   </p>
                   <h1>
-                    Ra sân, gặp đồng đội<span>.</span>
+                    {view === "discover" ? "Tìm đồng đội" : "Tìm đối thủ"}
+                    <span>.</span>
                   </h1>
                   <p>
-                    Một mình vẫn có đội. Tìm kèo phù hợp và bắt đầu cuộc chơi.
+                    {view === "discover"
+                      ? "Tìm kèo bóng đá và cùng ra sân tại Cần Thơ."
+                      : "Tìm đội bóng giao lưu tại Cần Thơ."}
                   </p>
                 </div>
                 <div className="heading-stamp" aria-hidden="true">
-                  <SportIcon sport="football" size={32} />
+                  <FootballIcon size={32} />
                   <span>
                     LET’S
                     <br />
@@ -374,37 +417,6 @@ export default function Dashboard() {
                   </button>
                 )}
                 <span className="search-hint">TÌM KÈO CỦA BẠN</span>
-              </div>
-              <div
-                className="sport-tabs"
-                role="group"
-                aria-label="Môn thể thao"
-              >
-                <button
-                  className={!sport ? "selected" : ""}
-                  aria-pressed={!sport}
-                  onClick={() => {
-                    setSport("");
-                    setPage(1);
-                  }}
-                >
-                  <Icon name="grid" size={20} />
-                  Tất cả
-                </button>
-                {sports.map((s) => (
-                  <button
-                    key={s.id}
-                    className={sport === s.id ? "selected" : ""}
-                    aria-pressed={sport === s.id}
-                    onClick={() => {
-                      setSport(s.id);
-                      setPage(1);
-                    }}
-                  >
-                    <SportIcon sport={s.id} size={23} />
-                    {s.name}
-                  </button>
-                ))}
               </div>
               <div className="filter-bar">
                 <div className="filter-control">
@@ -536,14 +548,20 @@ export default function Dashboard() {
                 <div className="empty-state">
                   <Icon name="search" size={36} />
                   <h3>Chưa tìm thấy kèo phù hợp</h3>
-                  <p>Thử đổi bộ lọc, hoặc tự tạo kèo và rủ đồng đội nhé.</p>
+                  <p>
+                    {view === "discover"
+                      ? "Thử đổi bộ lọc hoặc tạo kèo mới."
+                      : "Thử đổi bộ lọc hoặc quay lại sau."}
+                  </p>
                   <div>
                     <button className="button" onClick={reset}>
                       Xóa bộ lọc
                     </button>
-                    <button className="button primary" onClick={create}>
-                      Tạo kèo mới
-                    </button>
+                    {view === "discover" && (
+                      <button className="button primary" onClick={create}>
+                        Tạo kèo mới
+                      </button>
+                    )}
                   </div>
                 </div>
               )}
@@ -678,7 +696,7 @@ export default function Dashboard() {
                           onClick={
                             tab === "hosted"
                               ? create
-                              : () => setView("discover")
+                              : () => router.push("/tim-dong-doi")
                           }
                         >
                           {tab === "hosted" ? "Tạo kèo mới" : "Khám phá kèo"}
@@ -688,6 +706,39 @@ export default function Dashboard() {
                 </>
               )}
             </>
+          )}
+          {view === "history" && (
+            <>
+              <div className="page-heading">
+                <h1>Lịch sử</h1>
+              </div>
+              {!sessionReady || (user && mineLoading) ? (
+                <p className="notice">Đang tải lịch sử…</p>
+              ) : !user ? (
+                <SignIn onClick={() => setModal("login")} />
+              ) : mineError ? (
+                <p className="error" role="alert">
+                  {mineError}
+                </p>
+              ) : history.length ? (
+                <div className="matches-grid">
+                  {history.map((match) => (
+                    <MatchCard
+                      key={match.id}
+                      match={match}
+                      onSelect={openMatch}
+                    />
+                  ))}
+                </div>
+              ) : (
+                <div className="empty-state">
+                  <h3>Chưa có kèo trong lịch sử</h3>
+                </div>
+              )}
+            </>
+          )}
+          {view === "publicProfile" && profileId && (
+            <PublicUserProfile id={profileId} />
           )}
           {view === "profile" && (
             <>
@@ -707,9 +758,13 @@ export default function Dashboard() {
               ) : (
                 <div className="profile-layout">
                   <div className="profile-identity">
-                    <span className="avatar huge">{initials(user.name)}</span>
+                    <ProfileAvatar user={user} large />
                     <h2>{user.name}</h2>
                     <p>{user.phoneNumber}</p>
+                    <ProfileTags user={user} />
+                    <Link className="profile-link" href={`/users/${user.id}`}>
+                      Xem hồ sơ công khai
+                    </Link>
                     <span>
                       <Icon name="pin" size={16} />
                       {user.city}

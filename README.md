@@ -1,6 +1,6 @@
 # KèoThểThao Cần Thơ
 
-Web ghép kèo thể thao cho Cần Thơ. Khách có thể tìm kèo và mở liên kết chia sẻ. Thành viên đăng nhập bằng số điện thoại để tạo kèo, xin tham gia, duyệt đội hình và nhận thông báo. Các địa điểm trong dữ liệu demo chỉ dùng để minh họa.
+Web ghép kèo bóng đá tại Cần Thơ. Khách có thể tìm kèo và xem hồ sơ cầu thủ công khai. Thành viên đăng nhập bằng số điện thoại và mật khẩu để tạo kèo, xin tham gia, duyệt đội hình và nhận thông báo.
 
 ## Chạy local
 
@@ -11,18 +11,12 @@ npm ci
 npm run setup
 npm run db:up
 npm run api:migration:run
-npm run db:seed
 npm run dev
 ```
 
 Mở [web local](http://localhost:3000). PostgreSQL trong Docker nghe tại `127.0.0.1:55432`. Nếu đã có PostgreSQL riêng, đặt `DATABASE_*` trong `apps/api/.env` và bỏ lệnh `db:up`. Migration dùng `gen_random_uuid()` tích hợp sẵn trong PostgreSQL. Các bản clone đã có tệp env cần đối chiếu cấu hình mẫu vì `npm run setup` giữ lại tệp có sẵn.
 
-| Tài khoản demo                     | Số điện thoại | Mật khẩu mặc định |
-| ---------------------------------- | ------------- | ----------------- |
-| Minh Anh, chủ kèo và quản trị demo | `0900000001`  | `TeamKeo2026!`    |
-| Hoàng Nam, người chơi              | `0900000002`  | `TeamKeo2026!`    |
-
-Ở chế độ phát triển với `LOCAL_SMS_TEST=true`, dùng mã `123456` cho đăng ký và khôi phục mật khẩu. Chế độ production dùng SMS thực và cần cấu hình riêng. Seed chỉ dùng cho phát triển.
+Điền `TWILIO_VERIFY_SERVICE`, `TWILIO_API_KEY` và `TWILIO_API_SECRET` trong `apps/api/.env` để gửi và xác minh SMS đăng ký, khôi phục mật khẩu. Tạo Twilio Verify Service dùng OTP 6 chữ số và bật gửi SMS đến số Việt Nam. Khi thiếu thông tin Twilio, ứng dụng báo lỗi ở bước gửi mã hoặc xác minh. Cơ sở dữ liệu mới bắt đầu trống. Nếu đã từng chạy seed ở máy, dùng một cơ sở dữ liệu mới để xem ứng dụng với dữ liệu trống.
 
 ## Kiểm tra
 

@@ -144,6 +144,11 @@ small {
   margin-top: 5px;
   color: #d7dfd8;
 }
+.brand,
+.nav-item,
+.mobile-nav a {
+  text-decoration: none;
+}
 .brand-mark {
   width: 45px;
   height: 45px;
@@ -1419,6 +1424,40 @@ h1 > span {
   background: #e5edda;
   margin: 10px 0 20px;
 }
+.profile-link {
+  color: var(--green);
+  font-weight: 600;
+  text-underline-offset: 3px;
+}
+.profile-tags {
+  list-style: none;
+  justify-content: center;
+  padding: 0;
+  margin: 8px 0;
+}
+.profile-choice {
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  padding: 6px 10px;
+}
+.profile-choice:has(input:checked) {
+  background: #e6f4ce;
+}
+.avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
+}
+.registration-profile summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.registration-profile[open] > label,
+.registration-profile[open] > div,
+.registration-profile[open] > fieldset {
+  margin-top: 14px;
+}
 .profile-identity h2 {
   font-size: 20px;
 }
@@ -1711,12 +1750,14 @@ h1 > span {
     background: #fff;
     border-bottom: 1px solid var(--line);
     justify-content: space-around;
-    padding: 0 10px;
+    overflow-x: auto;
+    padding: 0 6px;
   }
-  .mobile-nav button {
+  .mobile-nav a {
     display: flex;
     align-items: center;
-    gap: 7px;
+    gap: 5px;
+    white-space: nowrap;
     border: 0;
     border-bottom: 2px solid transparent;
     background: none;
@@ -1724,7 +1765,7 @@ h1 > span {
     font-size: 10px;
     color: #8c9780;
   }
-  .mobile-nav button.active {
+  .mobile-nav a.active {
     color: #476b2c;
     border-bottom-color: #719147;
   }

@@ -7,6 +7,13 @@ export const SPORTS = [
   "tennis",
   "pickleball",
 ] as const;
+export const MATCH_TYPES = ["teammate", "opponent"] as const;
+export type MatchType = (typeof MATCH_TYPES)[number];
+export const FOOTBALL_POSITIONS = ["GK", "DF", "MF", "FW"] as const;
+export type FootballPosition = (typeof FOOTBALL_POSITIONS)[number];
+export const GENDERS = ["male", "female", "other"] as const;
+export type Gender = (typeof GENDERS)[number];
+
 export const PITCH_SIZES = [5, 7] as const;
 export type PitchSize = (typeof PITCH_SIZES)[number];
 export const LEVELS = ["all", "beginner", "intermediate", "advanced"] as const;
