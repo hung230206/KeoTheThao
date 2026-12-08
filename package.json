@@ -24,7 +24,6 @@
     "test": "npm run test --workspaces --if-present",
     "format": "prettier --write .",
     "setup": "node scripts/setup.mjs",
-    "db:seed": "npm run seed -w apps/api",
     "test:e2e": "npm run build -w apps/api && node --test apps/api/test/e2e/*.test.cjs",
     "db:up": "docker compose up -d --wait postgres",
     "db:down": "docker compose down",

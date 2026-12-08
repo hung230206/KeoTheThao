@@ -6,7 +6,12 @@ import {
   PrimaryGeneratedColumn,
   Unique,
 } from "typeorm";
-import { MARKET_CITY } from "./constants";
+import {
+  MARKET_CITY,
+  type FootballPosition,
+  type Gender,
+  type Level,
+} from "./constants";
 
 @Entity("users")
 @Unique("users_email_key", ["email"])
@@ -25,5 +30,13 @@ export class User {
   @Column({ length: 80, default: MARKET_CITY }) city: string;
   @Column({ length: 500, default: "" }) bio: string;
   @Column({ type: "simple-array", default: "" }) sports: string[];
+  @Column({ type: "varchar", length: 2048, nullable: true })
+  avatarUrl: string | null;
+  @Column({ type: "smallint", nullable: true }) age: number | null;
+  @Column({ type: "varchar", length: 10, nullable: true })
+  gender: Gender | null;
+  @Column({ type: "varchar", length: 20, default: "all" }) level: Level;
+  @Column({ type: "simple-array", default: "" })
+  preferredPositions: FootballPosition[];
   @CreateDateColumn({ type: "timestamptz" }) createdAt: Date;
 }

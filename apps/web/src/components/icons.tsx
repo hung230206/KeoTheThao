@@ -119,13 +119,7 @@ export function Icon({
     </svg>
   );
 }
-export function SportIcon({
-  sport,
-  size = 26,
-}: {
-  sport: string;
-  size?: number;
-}) {
+export function FootballIcon({ size = 26 }: { size?: number }) {
   return (
     <svg
       width={size}
@@ -138,34 +132,8 @@ export function SportIcon({
       strokeLinejoin="round"
       aria-hidden="true"
     >
-      {sport === "football" ? (
-        <>
-          <circle cx="16" cy="16" r="12" />
-          <path d="m16 10 6 4-2 7h-8l-2-7 6-4ZM16 4v6M5 12l5 2M8 25l4-4M24 25l-4-4M27 12l-5 2" />
-        </>
-      ) : sport === "basketball" || sport === "volleyball" ? (
-        <>
-          <circle cx="16" cy="16" r="12" />
-          <path
-            d={
-              sport === "basketball"
-                ? "M4 16h24M16 4v24M7 8c11 6 11 10 18 16M25 8C14 14 14 18 7 24"
-                : "M16 4c0 10 5 13 10 18M5 11c9-1 15 0 22 8M10 27c0-8 4-12 13-18"
-            }
-          />
-        </>
-      ) : (
-        <>
-          <ellipse
-            cx="19"
-            cy="12"
-            rx="8"
-            ry="10"
-            transform="rotate(35 19 12)"
-          />
-          <path d="m14 20-9 10M14 7l10 9M18 4l9 8M11 11l9 10M22 4 11 18M27 8 15 22" />
-        </>
-      )}
+      <circle cx="16" cy="16" r="12" />
+      <path d="m16 10 6 4-2 7h-8l-2-7 6-4ZM16 4v6M5 12l5 2M8 25l4-4M24 25l-4-4M27 12l-5 2" />
     </svg>
   );
 }

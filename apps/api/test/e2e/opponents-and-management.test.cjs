@@ -67,17 +67,29 @@ test(
     await once(listener, "close");
 
     let logs = "";
-    server = spawn(process.execPath, ["dist/main.js"], {
-      cwd: apiRoot,
-      env: {
-        ...process.env,
-        NODE_ENV: "test",
-        DATABASE_NAME: database,
-        JWT_SECRET: randomBytes(48).toString("hex"),
-        PORT: String(port),
+    server = spawn(
+      process.execPath,
+      [
+        "--require",
+        path.join(__dirname, "twilio-transport.cjs"),
+        "dist/main.js",
+      ],
+      {
+        cwd: apiRoot,
+        env: {
+          ...process.env,
+          NODE_ENV: "test",
+          TRUST_PROXY: "loopback",
+          TWILIO_VERIFY_SERVICE: "VA" + "1".repeat(32),
+          TWILIO_API_KEY: "SK" + "2".repeat(32),
+          TWILIO_API_SECRET: "test-transport-only",
+          DATABASE_NAME: database,
+          JWT_SECRET: randomBytes(48).toString("hex"),
+          PORT: String(port),
+        },
+        stdio: ["ignore", "pipe", "pipe"],
       },
-      stdio: ["ignore", "pipe", "pipe"],
-    });
+    );
     server.stdout.on("data", (chunk) => {
       logs = (logs + chunk.toString()).slice(-8000);
     });
@@ -120,9 +132,14 @@ test(
     }
 
     async function register(phoneNumber, name) {
+      const codeRes = await request("/auth/code", {
+        method: "POST",
+        body: { phoneNumber },
+      });
+      assert.equal(codeRes.status, 200, JSON.stringify(codeRes.data));
       const result = await request("/auth/register", {
         method: "POST",
-        body: { phoneNumber, name, code: "123456", password: "TestTeam2026!" },
+        body: { phoneNumber, name, code: "902631", password: "TestTeam2026!" },
       });
       assert.equal(result.status, 201, JSON.stringify(result.data));
       return result;
@@ -164,8 +181,9 @@ test(
       address: "12 Nguyễn Văn Linh",
       startsAt: day1.toISOString(),
       durationMinutes: 90,
-      capacity: 14,
+      recruitmentCount: 13,
       fee: 50000,
+      contactPhone: "0900000201",
       description: "Thiếu 2 cầu thủ.",
       positions: [],
       ...overrides,
@@ -222,7 +240,7 @@ test(
         assert.equal(oppMatch1.matchType, "opponent");
         assert.equal(oppMatch1.opponentStatus, "looking");
         assert.equal(oppMatch1.pitchSize, 5);
-        assert.equal(oppMatch1.contactPhone, "+84912345678");
+        assert.equal("contactPhone" in oppMatch1, false);
         assert.equal(oppMatch1.host.id, host.data.id);
         assert.equal(oppMatch1.host.name, "Chủ đội A");
 
@@ -304,10 +322,22 @@ test(
     await t.test(
       "opponent requests enforce host-only selection and concurrent selection only locks one team",
       async () => {
-        // Host cannot challenge own match
+        // Teammate individual endpoint still rejects opponent matches (400)
         assert.equal(
           (
             await request(`/matches/${oppMatch1.id}/requests`, {
+              method: "POST",
+              cookie: teamB.cookie,
+              body: { contactPhone: "0901112222" },
+            })
+          ).status,
+          400,
+        );
+
+        // Host cannot challenge own match
+        assert.equal(
+          (
+            await request(`/matches/${oppMatch1.id}/opponent-requests`, {
               method: "POST",
               cookie: host.cookie,
               body: { teamName: "Tự đấu" },
@@ -316,34 +346,39 @@ test(
           400,
         );
 
-        const reqB = await request(`/matches/${oppMatch1.id}/requests`, {
-          method: "POST",
-          cookie: teamB.cookie,
-          body: {
-            teamName: "FC Tây Đô",
-            contactPhone: "0901112222",
-            message: "Nhận kèo sân 5 tối nay!",
+        const reqB = await request(
+          `/matches/${oppMatch1.id}/opponent-requests`,
+          {
+            method: "POST",
+            cookie: teamB.cookie,
+            body: {
+              teamName: "FC Tây Đô",
+              contactPhone: "0901112222",
+              message: "Nhận kèo sân 5 tối nay!",
+            },
           },
-        });
+        );
         assert.equal(reqB.status, 201);
         assert.equal(reqB.data.status, "pending");
-        assert.equal(reqB.data.withdrawAvailableAt, null);
 
-        const reqC = await request(`/matches/${oppMatch1.id}/requests`, {
-          method: "POST",
-          cookie: teamC.cookie,
-          body: {
-            teamName: "FC Bến Ninh Kiều",
-            contactPhone: "0903334444",
-            message: "Đội mình sẵn sàng đá đúng giờ.",
+        const reqC = await request(
+          `/matches/${oppMatch1.id}/opponent-requests`,
+          {
+            method: "POST",
+            cookie: teamC.cookie,
+            body: {
+              teamName: "FC Bến Ninh Kiều",
+              contactPhone: "0903334444",
+              message: "Đội mình sẵn sàng đá đúng giờ.",
+            },
           },
-        });
+        );
         assert.equal(reqC.status, 201);
 
         // Non-host cannot view requests or select opponent
         assert.equal(
           (
-            await request(`/matches/${oppMatch1.id}/requests`, {
+            await request(`/matches/${oppMatch1.id}/opponent-requests`, {
               cookie: teamB.cookie,
             })
           ).status,
@@ -352,7 +387,7 @@ test(
         assert.equal(
           (
             await request(
-              `/matches/${oppMatch1.id}/requests/${reqB.data.id}`,
+              `/matches/${oppMatch1.id}/opponent-requests/${reqB.data.id}`,
               {
                 method: "PATCH",
                 cookie: teamB.cookie,
@@ -365,16 +400,22 @@ test(
 
         // Concurrent selection: host attempts to select both teams at the same time
         const [pickB, pickC] = await Promise.all([
-          request(`/matches/${oppMatch1.id}/requests/${reqB.data.id}`, {
-            method: "PATCH",
-            cookie: host.cookie,
-            body: { status: "accepted" },
-          }),
-          request(`/matches/${oppMatch1.id}/requests/${reqC.data.id}`, {
-            method: "PATCH",
-            cookie: host.cookie,
-            body: { status: "accepted" },
-          }),
+          request(
+            `/matches/${oppMatch1.id}/opponent-requests/${reqB.data.id}`,
+            {
+              method: "PATCH",
+              cookie: host.cookie,
+              body: { status: "accepted" },
+            },
+          ),
+          request(
+            `/matches/${oppMatch1.id}/opponent-requests/${reqC.data.id}`,
+            {
+              method: "PATCH",
+              cookie: host.cookie,
+              body: { status: "accepted" },
+            },
+          ),
         ]);
         assert.deepEqual([pickB.status, pickC.status].sort(), [200, 409]);
 
@@ -387,9 +428,12 @@ test(
         assert.equal(detail.data.opponentStatus, "matched");
         assert.equal(detail.data.selectedOpponent.id, winnerUser.data.id);
 
-        const allReqs = await request(`/matches/${oppMatch1.id}/requests`, {
-          cookie: host.cookie,
-        });
+        const allReqs = await request(
+          `/matches/${oppMatch1.id}/opponent-requests`,
+          {
+            cookie: host.cookie,
+          },
+        );
         assert.equal(allReqs.status, 200);
         assert.equal(
           allReqs.data.filter((r) => r.status === "accepted").length,
@@ -403,7 +447,7 @@ test(
         // Another team cannot send a new request after opponent is matched
         assert.equal(
           (
-            await request(`/matches/${oppMatch1.id}/requests`, {
+            await request(`/matches/${oppMatch1.id}/opponent-requests`, {
               method: "POST",
               cookie: other.cookie,
               body: { teamName: "FC Muộn" },
@@ -446,7 +490,7 @@ test(
           })
         ).data;
         const hostSentReq = await request(
-          `/matches/${otherHostMatch.id}/requests`,
+          `/matches/${otherHostMatch.id}/opponent-requests`,
           {
             method: "POST",
             cookie: host.cookie,
@@ -457,10 +501,13 @@ test(
         // Immediate withdraw for pending opponent request
         assert.equal(
           (
-            await request(`/matches/${otherHostMatch.id}/requests/me`, {
-              method: "DELETE",
-              cookie: host.cookie,
-            })
+            await request(
+              `/matches/${otherHostMatch.id}/opponent-requests/me`,
+              {
+                method: "DELETE",
+                cookie: host.cookie,
+              },
+            )
           ).status,
           200,
         );
@@ -548,7 +595,7 @@ test(
           {
             method: "POST",
             cookie: winnerUser.cookie,
-            body: {},
+            body: { contactPhone: "0900000202" },
           },
         );
         assert.equal(joinTeammate.status, 201);
@@ -595,7 +642,7 @@ test(
         // 6) Opponent match `oppMatch2` -> winnerUser submits then withdraws, host cancels -> MUST BE EXCLUDED
         assert.equal(
           (
-            await request(`/matches/${oppMatch2.id}/requests`, {
+            await request(`/matches/${oppMatch2.id}/opponent-requests`, {
               method: "POST",
               cookie: winnerUser.cookie,
               body: { teamName: "Rút kèo" },
@@ -605,7 +652,7 @@ test(
         );
         assert.equal(
           (
-            await request(`/matches/${oppMatch2.id}/requests/me`, {
+            await request(`/matches/${oppMatch2.id}/opponent-requests/me`, {
               method: "DELETE",
               cookie: winnerUser.cookie,
             })

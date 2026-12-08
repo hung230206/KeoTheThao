@@ -1,18 +1,102 @@
 "use client";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import {
   api,
-  CAN_THO_DISTRICTS,
+  footballPositions,
+  genders,
   levels,
-  sports,
+  type Account,
   type Match,
-  type SportId,
-  type User,
 } from "../lib/api";
+import {
+  CAN_THO_DISTRICTS,
+  tomorrowEveningInVietnam,
+  validateVietnamPhone,
+  vietnamDateTimeValue,
+} from "../lib/match-time";
 import { Icon } from "./icons";
 
 const message = (error: unknown) =>
   error instanceof Error ? error.message : "Có lỗi xảy ra. Vui lòng thử lại.";
+
+function profileValues(form: FormData) {
+  const age = form.get("age");
+  return {
+    avatarUrl: String(form.get("avatarUrl") ?? "").trim() || null,
+    age: age ? Number(age) : null,
+    gender: form.get("gender") || null,
+    level: form.get("level"),
+    preferredPositions: form.getAll("preferredPositions"),
+  };
+}
+
+function ProfileFields({ user }: { user?: Account }) {
+  return (
+    <>
+      <label>
+        Đường dẫn ảnh đại diện (tùy chọn)
+        <input
+          name="avatarUrl"
+          type="url"
+          maxLength={2048}
+          defaultValue={user?.avatarUrl ?? ""}
+          placeholder="https://…"
+        />
+      </label>
+      <div className="form-grid">
+        <label>
+          Tuổi (tùy chọn)
+          <input
+            name="age"
+            type="number"
+            min={1}
+            max={120}
+            defaultValue={user?.age ?? ""}
+          />
+        </label>
+        <label>
+          Giới tính (tùy chọn)
+          <select name="gender" defaultValue={user?.gender ?? ""}>
+            <option value="">Chưa chọn</option>
+            {Object.entries(genders).map(([id, label]) => (
+              <option key={id} value={id}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <label>
+        Trình độ
+        <select name="level" defaultValue={user?.level ?? "all"}>
+          {Object.entries(levels).map(([id, label]) => (
+            <option key={id} value={id}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <fieldset className="positions-fieldset">
+        <legend>Vị trí yêu thích (tùy chọn)</legend>
+        <div className="position-tags">
+          {Object.entries(footballPositions).map(([id, label]) => (
+            <label key={id} className="check-label profile-choice">
+              <input
+                name="preferredPositions"
+                type="checkbox"
+                value={id}
+                defaultChecked={user?.preferredPositions.some(
+                  (position) => position === id,
+                )}
+              />
+              {label}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+    </>
+  );
+}
 
 export function AuthForm({
   register,
@@ -20,7 +104,7 @@ export function AuthForm({
   onSwitch,
 }: {
   register: boolean;
-  onSuccess: (user: User) => void;
+  onSuccess: (user: Account) => void;
   onSwitch: () => void;
 }) {
   const [reset, setReset] = useState(false);
@@ -47,9 +131,11 @@ export function AuthForm({
   }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const body = JSON.stringify(
-      Object.fromEntries(new FormData(event.currentTarget)),
-    );
+    const form = new FormData(event.currentTarget);
+    const body = JSON.stringify({
+      ...Object.fromEntries(form),
+      ...(register ? profileValues(form) : {}),
+    });
     setBusy(true);
     setError("");
     setNotice("");
@@ -63,7 +149,7 @@ export function AuthForm({
         setNotice(result.message);
       } else {
         onSuccess(
-          await api<User>(register ? "/auth/register" : "/auth/login", {
+          await api<Account>(register ? "/auth/register" : "/auth/login", {
             method: "POST",
             body,
           }),
@@ -137,6 +223,17 @@ export function AuthForm({
           required
         />
       </label>
+      {register && (
+        <details
+          className="registration-profile"
+          onInvalidCapture={(event) => {
+            event.currentTarget.open = true;
+          }}
+        >
+          <summary>Thêm thông tin hồ sơ (tùy chọn)</summary>
+          <ProfileFields />
+        </details>
+      )}
       {notice && <p role="status">{notice}</p>}
       {error && (
         <p className="error" role="alert">
@@ -175,42 +272,62 @@ export function AuthForm({
   );
 }
 
-function localDate(date: Date) {
-  return new Date(date.getTime() - date.getTimezoneOffset() * 60000)
-    .toISOString()
-    .slice(0, 16);
-}
-
 export function MatchForm({
   initial,
+  defaultContactPhone,
   onSuccess,
 }: {
   initial?: Match;
+  defaultContactPhone?: string;
   onSuccess: (match: Match) => void;
 }) {
   const [positions, setPositions] = useState<
     { name: string; quantity: number }[]
   >([]);
+  const [contactPhone, setContactPhone] = useState(defaultContactPhone ?? "");
+  const [loadingContact, setLoadingContact] = useState(!!initial);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [sport, setSport] = useState<SportId>(initial?.sport ?? "football");
-  const [tomorrow] = useState(() => {
-    const date = new Date(Date.now() + 86400000);
-    date.setHours(19, 0, 0, 0);
-    return date;
-  });
+  const [tomorrow] = useState(tomorrowEveningInVietnam);
+  useEffect(() => {
+    if (!initial) return;
+    let active = true;
+    api<{ phoneNumber: string | null }>(`/matches/${initial.id}/contact`)
+      .then((res) => {
+        if (active && res.phoneNumber) setContactPhone(res.phoneNumber);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoadingContact(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [initial]);
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    const normalizedPhone = validateVietnamPhone(contactPhone);
+    if (!normalizedPhone) {
+      setError("Số điện thoại liên hệ Việt Nam không hợp lệ.");
+      return;
+    }
     setBusy(true);
     setError("");
     const data = Object.fromEntries(new FormData(e.currentTarget));
     const payload = {
       ...data,
+      contactPhone: normalizedPhone,
       ...(data.pitchSize ? { pitchSize: Number(data.pitchSize) } : {}),
-      startsAt: new Date(data.startsAt as string).toISOString(),
+      startsAt: new Date(`${data.startsAt}+07:00`).toISOString(),
       durationMinutes: Number(data.durationMinutes),
       fee: Number(data.fee),
-      ...(!initial ? { capacity: Number(data.capacity), positions } : {}),
+      ...(!initial
+        ? {
+            matchType: "teammate",
+            recruitmentCount: Number(data.recruitmentCount),
+            positions,
+          }
+        : {}),
     };
     try {
       onSuccess(
@@ -231,7 +348,7 @@ export function MatchForm({
         Tên kèo
         <input
           name="title"
-          placeholder="VD: Cầu lông sau giờ làm, đón bạn mới"
+          placeholder="VD: Bóng đá sau giờ làm, tìm thêm đồng đội"
           defaultValue={initial?.title}
           minLength={5}
           maxLength={120}
@@ -239,38 +356,20 @@ export function MatchForm({
         />
       </label>
       <div className="form-grid">
-        {!initial && (
-          <label>
-            Môn thể thao
-            <select
-              name="sport"
-              value={sport}
-              onChange={(event) => setSport(event.target.value as SportId)}
-            >
-              {sports.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        {sport === "football" && (
-          <label>
-            Loại sân bóng đá
-            <select
-              name="pitchSize"
-              defaultValue={initial?.pitchSize ?? ""}
-              required
-            >
-              <option value="" disabled>
-                Chọn loại sân
-              </option>
-              <option value="5">Sân 5 người</option>
-              <option value="7">Sân 7 người</option>
-            </select>
-          </label>
-        )}
+        <label>
+          Loại sân bóng đá
+          <select
+            name="pitchSize"
+            defaultValue={initial?.pitchSize ?? ""}
+            required
+          >
+            <option value="" disabled>
+              Chọn loại sân
+            </option>
+            <option value="5">Sân 5 người</option>
+            <option value="7">Sân 7 người</option>
+          </select>
+        </label>
         <label>
           Trình độ
           <select name="level" defaultValue={initial?.level ?? "all"}>
@@ -282,14 +381,16 @@ export function MatchForm({
           </select>
         </label>
         <label>
-          Bắt đầu (giờ trên thiết bị)
+          Bắt đầu (giờ Việt Nam)
           <input
             name="startsAt"
             type="datetime-local"
-            defaultValue={localDate(
-              initial ? new Date(initial.startsAt) : tomorrow,
-            )}
-            min={localDate(new Date())}
+            defaultValue={
+              initial
+                ? vietnamDateTimeValue(new Date(initial.startsAt))
+                : tomorrow
+            }
+            min={vietnamDateTimeValue(new Date())}
             required
           />
         </label>
@@ -341,17 +442,31 @@ export function MatchForm({
       <div className="form-grid">
         {!initial && (
           <label>
-            Tổng số người (gồm bạn)
+            Số người cần tuyển thêm
             <input
-              name="capacity"
+              name="recruitmentCount"
               type="number"
-              min={2}
-              max={100}
-              defaultValue={10}
+              min={1}
+              max={99}
+              defaultValue={9}
               required
             />
           </label>
         )}
+        <label>
+          Số điện thoại liên hệ của kèo
+          <input
+            name="contactPhone"
+            type="tel"
+            autoComplete="tel"
+            placeholder="09xxxxxxxx"
+            value={contactPhone}
+            onChange={(event) => setContactPhone(event.target.value)}
+            disabled={loadingContact}
+            maxLength={20}
+            required
+          />
+        </label>
         <label>
           Chi phí dự kiến / người (VNĐ)
           <input
@@ -448,14 +563,14 @@ export function MatchForm({
         Chi phí chỉ để tham khảo và được thanh toán trực tiếp. Ứng dụng chưa thu
         tiền hoặc đặt sân thay bạn.
         {initial &&
-          " Môn thể thao, tổng số người và vị trí được giữ cố định sau khi tạo kèo."}
+          " Tổng số người và vị trí được giữ cố định sau khi tạo kèo."}
       </p>
       {error && (
         <p className="error" role="alert">
           {error}
         </p>
       )}
-      <button className="button primary full" disabled={busy}>
+      <button className="button primary full" disabled={busy || loadingContact}>
         {busy
           ? "Đang lưu…"
           : initial
@@ -476,29 +591,49 @@ export function OpponentMatchForm({
   defaultPhone?: string;
   onSuccess: (match: Match) => void;
 }) {
+  const [contactPhone, setContactPhone] = useState(defaultPhone ?? "");
+  const [loadingContact, setLoadingContact] = useState(!!initial);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [tomorrow] = useState(() => {
-    const date = new Date(Date.now() + 86400000);
-    date.setHours(19, 0, 0, 0);
-    return date;
-  });
+  const [tomorrow] = useState(tomorrowEveningInVietnam);
+  useEffect(() => {
+    if (!initial) return;
+    let active = true;
+    api<{ phoneNumber: string | null }>(`/matches/${initial.id}/contact`)
+      .then((res) => {
+        if (active && res.phoneNumber) setContactPhone(res.phoneNumber);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoadingContact(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [initial]);
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    const normalizedPhone = validateVietnamPhone(contactPhone);
+    if (!normalizedPhone) {
+      setError("Số điện thoại liên hệ Việt Nam không hợp lệ.");
+      return;
+    }
     setBusy(true);
     setError("");
     const data = Object.fromEntries(new FormData(e.currentTarget));
     const payload = {
-      ...(!initial ? { matchType: "opponent" as const, sport: "football" as const } : {}),
+      ...(!initial
+        ? { matchType: "opponent" as const, sport: "football" as const }
+        : {}),
       title: String(data.title ?? ""),
       pitchSize: Number(data.pitchSize),
       level: String(data.level ?? "all"),
-      startsAt: new Date(data.startsAt as string).toISOString(),
+      startsAt: new Date(`${data.startsAt}+07:00`).toISOString(),
       durationMinutes: Number(data.durationMinutes),
       district: String(data.district ?? ""),
       venue: String(data.venue ?? ""),
       address: String(data.address ?? ""),
-      contactPhone: String(data.contactPhone ?? ""),
+      contactPhone: normalizedPhone,
       description: String(data.description ?? ""),
     };
     try {
@@ -550,14 +685,16 @@ export function OpponentMatchForm({
           </select>
         </label>
         <label>
-          Giờ bắt đầu (giờ trên thiết bị)
+          Giờ bắt đầu (giờ Việt Nam)
           <input
             name="startsAt"
             type="datetime-local"
-            defaultValue={localDate(
-              initial ? new Date(initial.startsAt) : tomorrow,
-            )}
-            min={localDate(new Date())}
+            defaultValue={
+              initial
+                ? vietnamDateTimeValue(new Date(initial.startsAt))
+                : tomorrow
+            }
+            min={vietnamDateTimeValue(new Date())}
             required
           />
         </label>
@@ -596,7 +733,9 @@ export function OpponentMatchForm({
             type="tel"
             autoComplete="tel"
             placeholder="09xxxxxxxx"
-            defaultValue={initial?.contactPhone ?? defaultPhone ?? ""}
+            value={contactPhone}
+            onChange={(event) => setContactPhone(event.target.value)}
+            disabled={loadingContact}
             maxLength={20}
             required
           />
@@ -644,7 +783,7 @@ export function OpponentMatchForm({
           {error}
         </p>
       )}
-      <button className="button primary full" disabled={busy}>
+      <button className="button primary full" disabled={busy || loadingContact}>
         {busy
           ? "Đang lưu…"
           : initial
@@ -660,22 +799,24 @@ export function ProfileForm({
   user,
   onSuccess,
 }: {
-  user: User;
-  onSuccess: (user: User) => void;
+  user: Account;
+  onSuccess: (user: Account) => void;
 }) {
-  const [selected, setSelected] = useState(user.sports);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setBusy(true);
     setError("");
-    const values = Object.fromEntries(new FormData(e.currentTarget));
+    const form = new FormData(e.currentTarget);
     try {
       onSuccess(
-        await api<User>("/auth/me", {
+        await api<Account>("/auth/me", {
           method: "PATCH",
-          body: JSON.stringify({ ...values, sports: selected }),
+          body: JSON.stringify({
+            ...Object.fromEntries(form),
+            ...profileValues(form),
+          }),
         }),
       );
     } catch (err) {
@@ -706,27 +847,7 @@ export function ProfileForm({
           placeholder="Một chút về bạn và phong cách chơi…"
         />
       </label>
-      <fieldset className="positions-fieldset">
-        <legend>Môn yêu thích</legend>
-        <div className="sport-choices">
-          {sports.map((s) => (
-            <label key={s.id} className="check-label">
-              <input
-                type="checkbox"
-                checked={selected.includes(s.id)}
-                onChange={(e) =>
-                  setSelected((items) =>
-                    e.target.checked
-                      ? [...items, s.id]
-                      : items.filter((id) => id !== s.id),
-                  )
-                }
-              />
-              {s.name}
-            </label>
-          ))}
-        </div>
-      </fieldset>
+      <ProfileFields user={user} />
       {error && (
         <p className="error" role="alert">
           {error}

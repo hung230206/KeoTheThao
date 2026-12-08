@@ -1,39 +1,30 @@
-export const sports = [
-  { id: "football", name: "Bóng đá", short: "Bóng đá", color: "green" },
-  { id: "badminton", name: "Cầu lông", short: "Cầu lông", color: "purple" },
-  { id: "basketball", name: "Bóng rổ", short: "Bóng rổ", color: "orange" },
-  {
-    id: "volleyball",
-    name: "Bóng chuyền",
-    short: "Bóng chuyền",
-    color: "blue",
-  },
-  { id: "tennis", name: "Tennis", short: "Tennis", color: "yellow" },
-  { id: "pickleball", name: "Pickleball", short: "Pickleball", color: "pink" },
-] as const;
+export const footballPositions = {
+  GK: "Thủ môn",
+  DF: "Hậu vệ",
+  MF: "Tiền vệ",
+  FW: "Tiền đạo",
+};
+export const genders = { male: "Nam", female: "Nữ", other: "Khác" };
 export const levels = {
   all: "Mọi trình độ",
   beginner: "Mới bắt đầu",
   intermediate: "Trung bình",
   advanced: "Nâng cao",
 };
-export const CAN_THO_DISTRICTS = [
-  "Ninh Kiều",
-  "Cái Răng",
-  "Bình Thủy",
-  "Ô Môn",
-  "Thốt Nốt",
-  "Phong Điền",
-  "Cờ Đỏ",
-  "Thới Lai",
-  "Vĩnh Thạnh",
-] as const;
+export type SportId = "football";
 export type MatchType = "teammate" | "opponent";
 export type OpponentStatus = "looking" | "matched";
-export type MatchTimeStatus = "cancelled" | "ended" | "ongoing" | "upcoming";
 export type HistoryRole = "host" | "player" | "opponent";
-export type SportId = (typeof sports)[number]["id"];
 export type Level = keyof typeof levels;
+export type PublicProfile = {
+  id: string;
+  name: string;
+  avatarUrl: string | null;
+  age: number | null;
+  gender: keyof typeof genders | null;
+  level: Level;
+  preferredPositions: (keyof typeof footballPositions)[];
+};
 export type User = {
   id: string;
   name: string;
@@ -44,6 +35,7 @@ export type User = {
   reputation?: { average: number; count: number } | null;
   bio?: string;
 };
+export type Account = User & PublicProfile;
 export type SelectedOpponent = {
   id: string;
   name: string;
@@ -59,12 +51,11 @@ export type Position = {
 export type Match = {
   id: string;
   hostId: string;
-  host: User;
   matchType: MatchType;
   opponentStatus: OpponentStatus | null;
   selectedOpponent?: SelectedOpponent | null;
-  contactPhone?: string | null;
   myRole?: HistoryRole;
+  host: User;
   title: string;
   sport: SportId;
   pitchSize: 5 | 7 | null;
@@ -75,7 +66,10 @@ export type Match = {
   address: string;
   startsAt: string;
   durationMinutes: number;
+  /** @deprecated Prefer recruitmentCount (capacity = recruitmentCount + 1). */
   capacity: number;
+  recruitmentCount: number;
+  acceptedCount?: number;
   fee: number;
   description: string;
   status: "open" | "cancelled" | "completed";
@@ -91,18 +85,29 @@ export type JoinRequest = {
   status: RequestStatus;
   message: string;
   teamName?: string;
-  contactPhone?: string | null;
   positionId: string | null;
   position: string | null;
-  withdrawAvailableAt: string | null;
   match: Match;
+};
+export type OwnJoinRequest = {
+  id: string;
+  matchId: string;
+  userId: string;
+  status: RequestStatus;
+  message: string;
+  teamName?: string;
+  contactPhone: string | null;
+  positionId: string | null;
+  position: { id: string; name: string } | null;
+  createdAt: string;
+  updatedAt: string;
 };
 export type HostRequest = {
   id: string;
   status: RequestStatus;
   message: string;
   teamName?: string;
-  contactPhone?: string | null;
+  contactPhone: string | null;
   user: User;
   position: { id: string; name: string } | null;
 };
@@ -129,12 +134,6 @@ export const opponentRequestLabels: Record<RequestStatus, string> = {
   rejected: "Chưa được chọn",
   cancelled: "Đã rút yêu cầu",
 };
-export const matchTimeStatusLabels: Record<MatchTimeStatus, string> = {
-  cancelled: "Đã hủy",
-  ended: "Đã kết thúc",
-  ongoing: "Đang diễn ra",
-  upcoming: "Chưa bắt đầu",
-};
 export const opponentStatusLabels: Record<OpponentStatus, string> = {
   looking: "Đang tìm đối thủ",
   matched: "Đã chọn đối thủ",
@@ -144,20 +143,6 @@ export const historyRoleLabels: Record<HistoryRole, string> = {
   player: "Đã có suất tham gia",
   opponent: "Đã được chọn làm đối thủ",
 };
-
-export function getMatchTimeStatus(
-  match: Pick<Match, "status" | "startsAt" | "durationMinutes">,
-  now = Date.now(),
-): MatchTimeStatus {
-  if (match.status === "cancelled") return "cancelled";
-  if (match.status === "completed") return "ended";
-  const startMs = new Date(match.startsAt).getTime();
-  const endMs = startMs + match.durationMinutes * 60_000;
-  if (now >= endMs) return "ended";
-  if (now >= startMs) return "ongoing";
-  return "upcoming";
-}
-
 export function requestLabelFor(
   request: Pick<JoinRequest, "status" | "match">,
 ): string {
@@ -191,8 +176,7 @@ export async function api<T>(
 }
 export const money = (fee: number) =>
   fee === 0 ? "Miễn phí" : new Intl.NumberFormat("vi-VN").format(fee) + "đ";
-export const sportInfo = (id: SportId) =>
-  sports.find((s) => s.id === id) ?? sports[0];
+
 export const dateLabel = (date: string) =>
   new Intl.DateTimeFormat("vi-VN", {
     weekday: "short",

@@ -18,6 +18,7 @@ import {
   JoinDto,
   ListMatchesDto,
   MatchDto,
+  OpponentRequestDto,
   RatingDto,
   StatusDto,
 } from "../domain/dto";
@@ -86,6 +87,12 @@ export class MatchesController {
   ) {
     return this.matches.join(id, userId, dto);
   }
+  @Get(":id/requests/me") @UseGuards(AuthGuard) ownRequest(
+    @Param("id", ParseUUIDPipe) id: string,
+    @CurrentUser() userId: string,
+  ) {
+    return this.matches.ownRequest(id, userId);
+  }
   @Delete(":id/requests/me") @UseGuards(AuthGuard) withdraw(
     @Param("id", ParseUUIDPipe) id: string,
     @CurrentUser() userId: string,
@@ -105,5 +112,39 @@ export class MatchesController {
     @Body() dto: DecisionDto,
   ) {
     return this.matches.decide(id, requestId, userId, dto.status);
+  }
+  @Post(":id/opponent-requests") @UseGuards(AuthGuard) requestOpponent(
+    @Param("id", ParseUUIDPipe) id: string,
+    @CurrentUser() userId: string,
+    @Body() dto: OpponentRequestDto,
+  ) {
+    return this.matches.requestOpponent(id, userId, dto);
+  }
+  @Get(":id/opponent-requests/me") @UseGuards(AuthGuard) ownOpponentRequest(
+    @Param("id", ParseUUIDPipe) id: string,
+    @CurrentUser() userId: string,
+  ) {
+    return this.matches.ownOpponentRequest(id, userId);
+  }
+  @Delete(":id/opponent-requests/me") @UseGuards(AuthGuard) withdrawOpponent(
+    @Param("id", ParseUUIDPipe) id: string,
+    @CurrentUser() userId: string,
+  ) {
+    return this.matches.withdrawOpponent(id, userId);
+  }
+  @Get(":id/opponent-requests") @UseGuards(AuthGuard) opponentRequests(
+    @Param("id", ParseUUIDPipe) id: string,
+    @CurrentUser() userId: string,
+  ) {
+    return this.matches.opponentRequests(id, userId);
+  }
+  @Patch(":id/opponent-requests/:requestId") @UseGuards(AuthGuard)
+  decideOpponent(
+    @Param("id", ParseUUIDPipe) id: string,
+    @Param("requestId", ParseUUIDPipe) requestId: string,
+    @CurrentUser() userId: string,
+    @Body() dto: DecisionDto,
+  ) {
+    return this.matches.decideOpponent(id, requestId, userId, dto.status);
   }
 }

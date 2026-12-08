@@ -12,7 +12,10 @@ export class AppController {
   @Get("ready")
   async ready() {
     try {
-      await this.db.query("SELECT 1 FROM auth_limits LIMIT 1");
+      await this.db.query(`
+        SELECT m."matchType", u."preferredPositions"
+        FROM auth_limits, matches m, users u LIMIT 0
+      `);
       return { status: "ready" };
     } catch {
       throw new ServiceUnavailableException("Database is not ready.");

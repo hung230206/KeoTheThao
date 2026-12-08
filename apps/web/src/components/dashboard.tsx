@@ -1,24 +1,23 @@
 "use client";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { usePathname, useRouter } from "next/navigation";
 import { useNow } from "../lib/use-now";
+import { CAN_THO_DISTRICTS, vietnamDayRange } from "../lib/match-time";
 import {
   api,
-  CAN_THO_DISTRICTS,
   dateLabel,
   historyRoleLabels,
-  initials,
   levels,
   opponentStatusLabels,
   requestLabelFor,
-  sports,
   timeLabel,
+  type Account,
   type HistoryPage,
   type Match,
   type Mine,
-  type User,
 } from "../lib/api";
-import { Icon, SportIcon, type IconName } from "./icons";
+import { Icon, FootballIcon } from "./icons";
 import { MatchCard } from "./match-card";
 import { Modal } from "./modal";
 import {
@@ -29,8 +28,9 @@ import {
 } from "./forms";
 import { CommunityPanel } from "./community";
 import { MatchDetail } from "./match-detail";
+import { ProfileAvatar, ProfileTags, PublicUserProfile } from "./user-profile";
+import { navigation, SiteNavigation, type SiteView } from "./site-navigation";
 
-export type View = "discover" | "opponents" | "mine" | "history" | "profile";
 type Page = { items: Match[]; total: number; page: number; limit: number };
 type TimeSlot = "" | "morning" | "afternoon" | "evening";
 const emptyMine: Mine = { hosted: [], requests: [], opponents: [] };
@@ -39,9 +39,21 @@ const TIME_SLOTS: Record<
   Exclude<TimeSlot, "">,
   { label: string; from: string; to: string }
 > = {
-  morning: { label: "Buổi sáng (05:00 – 11:59)", from: "05:00:00", to: "11:59:59.999" },
-  afternoon: { label: "Buổi chiều (12:00 – 17:59)", from: "12:00:00", to: "17:59:59.999" },
-  evening: { label: "Buổi tối (18:00 – 23:59)", from: "18:00:00", to: "23:59:59.999" },
+  morning: {
+    label: "Buổi sáng (05:00 – 11:59)",
+    from: "05:00:00",
+    to: "12:00:00",
+  },
+  afternoon: {
+    label: "Buổi chiều (12:00 – 17:59)",
+    from: "12:00:00",
+    to: "18:00:00",
+  },
+  evening: {
+    label: "Buổi tối (18:00 – 23:59)",
+    from: "18:00:00",
+    to: "24:00:00",
+  },
 };
 
 function todayVietnamDate() {
@@ -54,15 +66,15 @@ function todayVietnamDate() {
 }
 
 export default function Dashboard({
-  initialView = "discover",
+  view = "discover",
+  profileId,
 }: {
-  initialView?: View;
+  view?: SiteView;
+  profileId?: string;
 }) {
-  const router = useRouter();
-  const pathname = usePathname();
   const now = useNow();
-  const [view, setView] = useState<View>(initialView);
-  const [user, setUser] = useState<User | null>(null);
+  const router = useRouter();
+  const [user, setUser] = useState<Account | null>(null);
   const [sessionReady, setSessionReady] = useState(false);
   const [mine, setMine] = useState<Mine>(emptyMine);
   const [mineLoading, setMineLoading] = useState(false);
@@ -84,8 +96,7 @@ export default function Dashboard({
   const [selected, setSelected] = useState<Match | null>(null);
   const [editMatch, setEditMatch] = useState<Match | undefined>();
 
-  // Discover filters
-  const [sport, setSport] = useState("");
+  // Discover filters (fallback when view === "discover")
   const [level, setLevel] = useState("");
   const [date, setDate] = useState("");
   const [available, setAvailable] = useState(false);
@@ -118,7 +129,7 @@ export default function Dashboard({
   const sequence = useRef(0);
 
   useEffect(() => {
-    api<User>("/auth/me")
+    api<Account>("/auth/me")
       .then(setUser)
       .catch(() => {})
       .finally(() => setSessionReady(true));
@@ -195,9 +206,9 @@ export default function Dashboard({
   }, [user, revision]);
 
   useEffect(() => {
+    if (!user || view !== "history") return;
     let active = true;
     async function loadHistory() {
-      if (!user || view !== "history") return;
       setHistoryLoading(true);
       setHistoryError("");
       try {
@@ -235,13 +246,15 @@ export default function Dashboard({
         sort,
         matchType: "teammate",
       });
-      if (sport) params.set("sport", sport);
       if (level) params.set("level", level);
       if (query) params.set("q", query);
       if (available) params.set("available", "true");
       if (date) {
-        params.set("from", `${date}T00:00:00+07:00`);
-        params.set("to", `${date}T23:59:59.999+07:00`);
+        const range = vietnamDayRange(date);
+        if (range) {
+          params.set("from", range.from);
+          params.set("to", range.to);
+        }
       }
       try {
         const data = await api<Page>(`/matches?${params}`);
@@ -261,10 +274,10 @@ export default function Dashboard({
     return () => {
       active = false;
     };
-  }, [view, sport, level, date, query, available, page, sort, revision]);
+  }, [view, level, date, query, available, page, sort, revision]);
 
   useEffect(() => {
-    if (view !== "opponents") return;
+    if (view !== "opponent") return;
     let active = true;
     async function loadOpponents() {
       setOppLoading(true);
@@ -280,9 +293,22 @@ export default function Dashboard({
       if (oppQuery) params.set("q", oppQuery);
       if (oppOnlyLooking) params.set("opponentStatus", "looking");
       if (oppDate) {
-        const slot = oppTimeSlot ? TIME_SLOTS[oppTimeSlot] : null;
-        params.set("from", `${oppDate}T${slot ? slot.from : "00:00:00"}+07:00`);
-        params.set("to", `${oppDate}T${slot ? slot.to : "23:59:59.999"}+07:00`);
+        const dayRange = vietnamDayRange(oppDate);
+        if (dayRange) {
+          if (oppTimeSlot) {
+            const slot = TIME_SLOTS[oppTimeSlot];
+            params.set("from", `${oppDate}T${slot.from}+07:00`);
+            params.set(
+              "to",
+              slot.to === "24:00:00"
+                ? dayRange.to
+                : `${oppDate}T${slot.to}+07:00`,
+            );
+          } else {
+            params.set("from", dayRange.from);
+            params.set("to", dayRange.to);
+          }
+        }
       }
       try {
         const data = await api<Page>(`/matches?${params}`);
@@ -322,17 +348,6 @@ export default function Dashboard({
   function notify(text: string) {
     setToast(text);
   }
-  function navigate(target: View) {
-    if (target === "opponents") {
-      if (pathname !== "/tim-doi-thu") router.push("/tim-doi-thu");
-      setView("opponents");
-      return;
-    }
-    if (target === "discover" && pathname !== "/") {
-      router.push("/");
-    }
-    setView(target);
-  }
   async function openMatch(match: Match) {
     const current = ++sequence.current;
     try {
@@ -355,7 +370,7 @@ export default function Dashboard({
       setMine(emptyMine);
       setHistory(null);
       setSelected(null);
-      navigate(pathname === "/tim-doi-thu" ? "opponents" : "discover");
+      router.push("/tim-dong-doi");
       notify("Đã đăng xuất. Hẹn gặp lại trên sân!");
     } catch (err) {
       notify(err instanceof Error ? err.message : "Không đăng xuất được.");
@@ -366,7 +381,7 @@ export default function Dashboard({
       setModal("login");
       return;
     }
-    setModal(view === "opponents" ? "create-opponent" : "create");
+    setModal(view === "opponent" ? "create-opponent" : "create");
   }
   function createOpponent() {
     if (!user) {
@@ -376,7 +391,6 @@ export default function Dashboard({
     setModal("create-opponent");
   }
   function resetDiscover() {
-    setSport("");
     setLevel("");
     setDate("");
     setSearch("");
@@ -407,7 +421,7 @@ export default function Dashboard({
     (sum, m) => sum + (m.pendingCount ?? 0),
     0,
   );
-  const filtersActive = !!(level || date || search || available || sport);
+  const filtersActive = !!(level || date || search || available);
   const oppFiltersActive = !!(
     oppPitchSize ||
     oppDistrictInput ||
@@ -417,14 +431,6 @@ export default function Dashboard({
     oppSearchInput ||
     oppOnlyLooking
   );
-  const navigation: { id: View; title: string; icon: IconName }[] = [
-    { id: "discover", title: "Khám phá kèo", icon: "grid" },
-    { id: "opponents", title: "Tìm đối thủ", icon: "users" },
-    { id: "mine", title: "Kèo của tôi", icon: "calendar" },
-    { id: "history", title: "Lịch sử", icon: "clock" },
-    { id: "profile", title: "Hồ sơ cá nhân", icon: "user" },
-  ];
-
   const activeMineCount =
     tab === "hosted"
       ? mine.hosted.length
@@ -435,10 +441,10 @@ export default function Dashboard({
   return (
     <div className="app-shell">
       <aside className="sidebar">
-        <button
+        <Link
           className="brand"
           aria-label="KeoTheThao trang chủ"
-          onClick={() => navigate("discover")}
+          href="/tim-dong-doi"
         >
           <span className="brand-mark">
             k<span>.</span>
@@ -446,25 +452,9 @@ export default function Dashboard({
           <span>
             Kèo<span>Thể Thao</span>
           </span>
-        </button>
+        </Link>
         <p className="sidebar-caption">CHƠI CÙNG NHAU</p>
-        <nav aria-label="Điều hướng chính">
-          {navigation.map((n) => (
-            <button
-              key={n.id}
-              className={`nav-item ${view === n.id ? "active" : ""}`}
-              aria-label={n.title}
-              onClick={() => navigate(n.id)}
-              aria-current={view === n.id ? "page" : undefined}
-            >
-              <Icon name={n.icon} />
-              <span>{n.title}</span>
-              {n.id === "mine" && pendingCount > 0 && (
-                <span className="nav-count">{pendingCount}</span>
-              )}
-            </button>
-          ))}
-        </nav>
+        <SiteNavigation view={view} pendingCount={pendingCount} />
         <div className="sidebar-bottom">
           {nextMatch ? (
             <button className="up-next" onClick={() => openMatch(nextMatch)}>
@@ -483,7 +473,7 @@ export default function Dashboard({
           ) : (
             <div className="sidebar-note">
               <span className="mini-court" aria-hidden="true">
-                <SportIcon sport="football" size={30} />
+                <FootballIcon size={30} />
               </span>
               <strong>
                 Một kèo hay,
@@ -498,9 +488,9 @@ export default function Dashboard({
               <button
                 className="account-button"
                 aria-label={`Hồ sơ của ${user.name}`}
-                onClick={() => navigate("profile")}
+                onClick={() => router.push("/ho-so")}
               >
-                <span className="avatar">{initials(user.name)}</span>
+                <ProfileAvatar user={user} />
                 <span>
                   <strong>{user.name}</strong>
                   <small>Hồ sơ của bạn</small>
@@ -530,7 +520,10 @@ export default function Dashboard({
           <div className="breadcrumb">
             Sân chơi Cần Thơ
             <Icon name="chevron" size={14} />
-            <strong>{navigation.find((n) => n.id === view)?.title}</strong>
+            <strong>
+              {navigation.find((n) => n.id === view)?.title ??
+                "Hồ sơ công khai"}
+            </strong>
           </div>
           <div className="header-actions">
             <span className="timezone">Giờ Việt Nam · UTC+7</span>
@@ -541,22 +534,11 @@ export default function Dashboard({
             )}
             <button className="button primary" onClick={create}>
               <Icon name="plus" size={18} />
-              {view === "opponents" ? "Đăng kèo đối thủ" : "Tạo kèo mới"}
+              {view === "opponent" ? "Đăng kèo đối thủ" : "Tạo kèo mới"}
             </button>
           </div>
         </header>
-        <nav className="mobile-nav" aria-label="Điều hướng di động">
-          {navigation.map((n) => (
-            <button
-              key={n.id}
-              className={view === n.id ? "active" : ""}
-              onClick={() => navigate(n.id)}
-            >
-              <Icon name={n.icon} size={18} />
-              {n.title}
-            </button>
-          ))}
-        </nav>
+        <SiteNavigation view={view} mobile />
         <main className="main-content" id="main-content">
           {view === "discover" && (
             <>
@@ -567,14 +549,12 @@ export default function Dashboard({
                     KẾT NỐI ĐAM MÊ, CHƠI HẾT MÌNH
                   </p>
                   <h1>
-                    Ra sân, gặp đồng đội<span>.</span>
+                    Tìm đồng đội<span>.</span>
                   </h1>
-                  <p>
-                    Một mình vẫn có đội. Tìm kèo phù hợp và bắt đầu cuộc chơi.
-                  </p>
+                  <p>Tìm kèo bóng đá và cùng ra sân tại Cần Thơ.</p>
                 </div>
                 <div className="heading-stamp" aria-hidden="true">
-                  <SportIcon sport="football" size={32} />
+                  <FootballIcon size={32} />
                   <span>
                     LET’S
                     <br />
@@ -600,37 +580,6 @@ export default function Dashboard({
                   </button>
                 )}
                 <span className="search-hint">TÌM KÈO CỦA BẠN</span>
-              </div>
-              <div
-                className="sport-tabs"
-                role="group"
-                aria-label="Môn thể thao"
-              >
-                <button
-                  className={!sport ? "selected" : ""}
-                  aria-pressed={!sport}
-                  onClick={() => {
-                    setSport("");
-                    setPage(1);
-                  }}
-                >
-                  <Icon name="grid" size={20} />
-                  Tất cả
-                </button>
-                {sports.map((s) => (
-                  <button
-                    key={s.id}
-                    className={sport === s.id ? "selected" : ""}
-                    aria-pressed={sport === s.id}
-                    onClick={() => {
-                      setSport(s.id);
-                      setPage(1);
-                    }}
-                  >
-                    <SportIcon sport={s.id} size={23} />
-                    {s.name}
-                  </button>
-                ))}
               </div>
               <div className="filter-bar">
                 <div className="filter-control">
@@ -762,7 +711,7 @@ export default function Dashboard({
                 <div className="empty-state">
                   <Icon name="search" size={36} />
                   <h3>Chưa tìm thấy kèo phù hợp</h3>
-                  <p>Thử đổi bộ lọc, hoặc tự tạo kèo và rủ đồng đội nhé.</p>
+                  <p>Thử đổi bộ lọc hoặc tạo kèo mới.</p>
                   <div>
                     <button className="button" onClick={resetDiscover}>
                       Xóa bộ lọc
@@ -781,7 +730,7 @@ export default function Dashboard({
             </>
           )}
 
-          {view === "opponents" && (
+          {view === "opponent" && (
             <>
               <div className="page-heading">
                 <div>
@@ -798,7 +747,7 @@ export default function Dashboard({
                   </p>
                 </div>
                 <div className="heading-stamp" aria-hidden="true">
-                  <SportIcon sport="football" size={32} />
+                  <FootballIcon size={32} />
                   <span>
                     5v5
                     <br />
@@ -827,7 +776,7 @@ export default function Dashboard({
               </div>
               <div className="filter-bar opponent-filters">
                 <div className="filter-control">
-                  <SportIcon sport="football" size={17} />
+                  <FootballIcon size={17} />
                   <select
                     aria-label="Loại sân"
                     value={oppPitchSize}
@@ -841,7 +790,7 @@ export default function Dashboard({
                     <option value="7">Sân 7 người</option>
                   </select>
                 </div>
-                <div className="filter-control">
+                <div className="filter-control filter-district">
                   <Icon name="pin" size={17} />
                   <input
                     aria-label="Khu vực"
@@ -1175,7 +1124,7 @@ export default function Dashboard({
                             ? create
                             : tab === "opponents"
                               ? createOpponent
-                              : () => navigate("discover")
+                              : () => router.push("/tim-dong-doi")
                         }
                       >
                         {tab === "hosted"
@@ -1219,15 +1168,9 @@ export default function Dashboard({
                       </span>
                     </h2>
                     <div className="history-actions">
-                      <button
-                        className="text-button"
-                        onClick={() => {
-                          setTab("requests");
-                          navigate("mine");
-                        }}
-                      >
+                      <Link href="/keo-cua-toi" className="text-button">
                         Tra cứu yêu cầu bị từ chối / đã rút
-                      </button>
+                      </Link>
                       <button
                         className="text-button"
                         onClick={refresh}
@@ -1310,27 +1253,22 @@ export default function Dashboard({
                         chối, tự rút hoặc còn chờ ở tab Tôi xin tham gia.
                       </p>
                       <div>
-                        <button
-                          className="button"
-                          onClick={() => {
-                            setTab("requests");
-                            navigate("mine");
-                          }}
-                        >
+                        <Link href="/keo-cua-toi" className="button">
                           Xem Tôi xin tham gia
-                        </button>
-                        <button
-                          className="button primary"
-                          onClick={() => navigate("opponents")}
-                        >
+                        </Link>
+                        <Link href="/tim-doi-thu" className="button primary">
                           Tìm đối thủ
-                        </button>
+                        </Link>
                       </div>
                     </div>
                   )}
                 </>
               )}
             </>
+          )}
+
+          {view === "publicProfile" && profileId && (
+            <PublicUserProfile id={profileId} />
           )}
 
           {view === "profile" && (
@@ -1351,9 +1289,13 @@ export default function Dashboard({
               ) : (
                 <div className="profile-layout">
                   <div className="profile-identity">
-                    <span className="avatar huge">{initials(user.name)}</span>
+                    <ProfileAvatar user={user} large />
                     <h2>{user.name}</h2>
                     <p>{user.phoneNumber}</p>
+                    <ProfileTags user={user} />
+                    <Link className="profile-link" href={`/users/${user.id}`}>
+                      Xem hồ sơ công khai
+                    </Link>
                     <span>
                       <Icon name="pin" size={16} />
                       {user.city}
@@ -1424,7 +1366,9 @@ export default function Dashboard({
           onClose={() => setModal(null)}
         >
           <MatchForm
+            key={modal === "edit" ? (editMatch?.id ?? "edit") : "create"}
             initial={modal === "edit" ? editMatch : undefined}
+            defaultContactPhone={user?.phoneNumber}
             onSuccess={(match) => {
               setModal(null);
               setSelected(match);
@@ -1450,6 +1394,11 @@ export default function Dashboard({
           onClose={() => setModal(null)}
         >
           <OpponentMatchForm
+            key={
+              modal === "edit-opponent"
+                ? (editMatch?.id ?? "edit-opponent")
+                : "create-opponent"
+            }
             initial={modal === "edit-opponent" ? editMatch : undefined}
             defaultPhone={user?.phoneNumber}
             onSuccess={(match) => {

@@ -3,14 +3,16 @@ import assert from "node:assert/strict";
 import {
   api,
   dateLabel,
-  getMatchTimeStatus,
   initials,
-  matchTimeStatusLabels,
   money,
   opponentStatusLabels,
   requestLabelFor,
   timeLabel,
 } from "../src/lib/api.ts";
+import {
+  getMatchTimeStatus,
+  matchTimeStatusLabels,
+} from "../src/lib/match-time.ts";
 
 test("match times always use Vietnam timezone, including a UTC date boundary", () => {
   assert.match(dateLabel("2026-10-27T18:30:00Z"), /28\/10/);
