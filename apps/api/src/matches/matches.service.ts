@@ -6,13 +6,14 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import { DataSource, EntityManager, In } from "typeorm";
-import { MARKET_CITY } from "../domain/constants";
+import { MARKET_CITY, type MatchType } from "../domain/constants";
 import { User } from "../domain/user.entity";
 import { Match } from "../domain/match.entity";
 import { JoinRequest } from "../domain/join-request.entity";
 import { MatchPositionRequirement } from "../domain/match-position-requirement.entity";
 import {
   EditMatchDto,
+  HistoryMatchesDto,
   JoinDto,
   ListMatchesDto,
   MatchDto,
@@ -40,6 +41,31 @@ const publicUser = (
   reputation: reputation.get(user.id) ?? null,
 });
 
+const escapeLike = (value: string) => value.replace(/[%_\\]/g, "\\$&");
+
+const publicMatchFields = (match: Match) => ({
+  id: match.id,
+  hostId: match.hostId,
+  matchType: match.matchType,
+  opponentStatus: match.opponentStatus,
+  title: match.title,
+  sport: match.sport,
+  pitchSize: match.pitchSize,
+  level: match.level,
+  city: match.city,
+  hidden: match.hidden,
+  district: match.district,
+  venue: match.venue,
+  address: match.address,
+  startsAt: match.startsAt,
+  durationMinutes: match.durationMinutes,
+  capacity: match.capacity,
+  fee: match.fee,
+  description: match.description,
+  status: match.status,
+  createdAt: match.createdAt,
+});
+
 @Injectable()
 export class MatchesService {
   constructor(private readonly db: DataSource) {}
@@ -65,11 +91,25 @@ export class MatchesService {
     return matches.map((match) => {
       const members = accepted.filter((r) => r.matchId === match.id);
       const playerCount = members.length + 1;
+      const selected = match.matchType === "opponent" ? (members[0] ?? null) : null;
       return {
-        ...match,
+        ...publicMatchFields(match),
         host: publicUser(match.host, reputation),
         playerCount,
-        spotsLeft: Math.max(0, match.capacity - playerCount),
+        spotsLeft:
+          match.matchType === "opponent"
+            ? match.opponentStatus === "looking"
+              ? 1
+              : 0
+            : Math.max(0, match.capacity - playerCount),
+        selectedOpponent: selected
+          ? {
+              id: selected.user.id,
+              name: selected.user.name,
+              teamName: selected.teamName || selected.user.name,
+              reputation: reputation.get(selected.userId) ?? null,
+            }
+          : null,
         positions: positions
           .filter((p) => p.matchId === match.id)
           .map((p) => ({
@@ -94,18 +134,30 @@ export class MatchesService {
       .andWhere("m.startsAt > :now", { now: new Date() })
       .andWhere("m.city = :city", { city: MARKET_CITY })
       .andWhere("m.hidden = false");
+    if (query.matchType)
+      qb.andWhere("m.matchType = :matchType", { matchType: query.matchType });
     if (query.sport) qb.andWhere("m.sport = :sport", { sport: query.sport });
+    if (query.pitchSize)
+      qb.andWhere("m.pitchSize = :pitchSize", { pitchSize: query.pitchSize });
     if (query.level) qb.andWhere("m.level = :level", { level: query.level });
+    if (query.district)
+      qb.andWhere("m.district ILIKE :district", {
+        district: `%${escapeLike(query.district)}%`,
+      });
+    if (query.opponentStatus)
+      qb.andWhere("m.opponentStatus = :opponentStatus", {
+        opponentStatus: query.opponentStatus,
+      });
     if (query.q)
       qb.andWhere(
         "(m.title ILIKE :q OR m.venue ILIKE :q OR m.district ILIKE :q OR m.address ILIKE :q)",
-        { q: `%${query.q.replace(/[%_\\]/g, "\\$&")}%` },
+        { q: `%${escapeLike(query.q)}%` },
       );
     if (query.from) qb.andWhere("m.startsAt >= :from", { from: query.from });
     if (query.to) qb.andWhere("m.startsAt <= :to", { to: query.to });
     if (query.available === "true")
       qb.andWhere(
-        `m.capacity > 1 + (SELECT COUNT(*) FROM join_requests j WHERE j."matchId" = m.id AND j.status = 'accepted')`,
+        `((m."matchType" = 'opponent' AND m."opponentStatus" = 'looking') OR (m."matchType" = 'teammate' AND m.capacity > 1 + (SELECT COUNT(*) FROM join_requests j WHERE j."matchId" = m.id AND j.status = 'accepted')))`,
       );
     const sort =
       query.sort === "newest"
@@ -140,7 +192,7 @@ export class MatchesService {
       relations: { host: true },
     });
     if (!match) throw new NotFoundException("Không tìm thấy kèo.");
-    return { phoneNumber: match.host.phoneNumber };
+    return { phoneNumber: match.contactPhone ?? match.host.phoneNumber };
   }
 
   async ratings(id: string, reviewerId: string) {
@@ -209,32 +261,62 @@ export class MatchesService {
   }
   async create(userId: string, dto: MatchDto) {
     this.future(dto.startsAt);
-    if (dto.sport === "football" && dto.pitchSize === undefined)
+    const matchType: MatchType = dto.matchType ?? "teammate";
+    const sport =
+      matchType === "opponent" ? (dto.sport ?? "football") : dto.sport;
+    if (!sport) throw new BadRequestException("Vui lòng chọn môn thể thao.");
+    if (matchType === "opponent" && sport !== "football")
+      throw new BadRequestException("Kèo tìm đối thủ chỉ áp dụng cho bóng đá.");
+    if (sport === "football" && dto.pitchSize === undefined)
       throw new BadRequestException("Chọn sân bóng đá 5 hoặc 7 người.");
-    if (dto.sport !== "football" && dto.pitchSize !== undefined)
+    if (sport !== "football" && dto.pitchSize !== undefined)
       throw new BadRequestException(
         "Loại sân 5 hoặc 7 người chỉ áp dụng cho bóng đá.",
       );
-    if (
-      dto.positions.reduce((sum, p) => sum + p.quantity, 0) >
-      dto.capacity - 1
-    )
+    if (matchType === "opponent" && !dto.contactPhone)
+      throw new BadRequestException("Vui lòng nhập số điện thoại liên hệ.");
+    const positions = dto.positions ?? [];
+    if (matchType === "opponent" && positions.length > 0)
+      throw new BadRequestException(
+        "Kèo tìm đối thủ không dùng danh sách tuyển vị trí.",
+      );
+    const capacity =
+      matchType === "opponent"
+        ? (dto.capacity ?? (dto.pitchSize === 7 ? 14 : 10))
+        : dto.capacity;
+    if (capacity === undefined)
+      throw new BadRequestException("Vui lòng nhập tổng số người.");
+    const fee = dto.fee ?? 0;
+    const description = dto.description ?? "";
+    if (positions.reduce((sum, p) => sum + p.quantity, 0) > capacity - 1)
       throw new BadRequestException(
         "Số vị trí tuyển không được vượt số chỗ, đã tính một suất chủ kèo.",
       );
     if (
-      new Set(dto.positions.map((p) => p.name.toLocaleLowerCase("vi"))).size !==
-      dto.positions.length
+      new Set(positions.map((p) => p.name.toLocaleLowerCase("vi"))).size !==
+      positions.length
     )
       throw new BadRequestException("Tên vị trí không được trùng nhau.");
     const id = await this.db.transaction(async (manager) => {
-      const { positions, ...data } = dto;
       const match = await manager.save(
         Match,
         manager.create(Match, {
-          ...data,
+          title: dto.title,
+          matchType,
+          opponentStatus: matchType === "opponent" ? "looking" : null,
+          contactPhone: dto.contactPhone ?? null,
+          sport,
+          pitchSize: dto.pitchSize ?? null,
+          level: dto.level,
+          district: dto.district,
+          venue: dto.venue,
+          address: dto.address,
           city: MARKET_CITY,
-          startsAt: new Date(data.startsAt),
+          startsAt: new Date(dto.startsAt),
+          durationMinutes: dto.durationMinutes,
+          capacity,
+          fee,
+          description,
           hostId: userId,
         }),
       );
@@ -250,10 +332,14 @@ export class MatchesService {
         );
       return match.id;
     });
-    return this.detail(id);
+    const detail = await this.detail(id);
+    return dto.contactPhone
+      ? { ...detail, contactPhone: dto.contactPhone }
+      : detail;
   }
   async edit(id: string, userId: string, dto: EditMatchDto) {
     this.future(dto.startsAt);
+    let savedContactPhone: string | null = null;
     await this.db.transaction(async (manager) => {
       const match = await this.locked(manager, id);
       this.owner(match, userId);
@@ -263,7 +349,21 @@ export class MatchesService {
           "Loại sân 5 hoặc 7 người chỉ áp dụng cho bóng đá.",
         );
       const startsAt = new Date(dto.startsAt);
-      await manager.update(Match, id, { ...dto, startsAt });
+      savedContactPhone =
+        dto.contactPhone !== undefined ? dto.contactPhone : match.contactPhone;
+      await manager.update(Match, id, {
+        title: dto.title,
+        ...(dto.pitchSize !== undefined ? { pitchSize: dto.pitchSize } : {}),
+        level: dto.level,
+        district: dto.district,
+        venue: dto.venue,
+        address: dto.address,
+        startsAt,
+        durationMinutes: dto.durationMinutes,
+        fee: dto.fee ?? match.fee,
+        description: dto.description ?? match.description,
+        contactPhone: savedContactPhone,
+      });
       if (match.startsAt.getTime() !== startsAt.getTime()) {
         const affected = await manager.findBy(JoinRequest, [
           { matchId: id, status: "pending" },
@@ -277,7 +377,10 @@ export class MatchesService {
         );
       }
     });
-    return this.detail(id);
+    const detail = await this.detail(id);
+    return savedContactPhone
+      ? { ...detail, contactPhone: savedContactPhone }
+      : detail;
   }
   async status(id: string, userId: string, status: "completed" | "cancelled") {
     await this.db.transaction(async (manager) => {
@@ -357,34 +460,58 @@ export class MatchesService {
       this.assertOpen(match);
       if (match.hostId === userId)
         throw new BadRequestException(
-          "Bạn là chủ kèo và đã có trong đội hình.",
+          match.matchType === "opponent"
+            ? "Bạn là chủ kèo và không thể tự gửi yêu cầu đấu."
+            : "Bạn là chủ kèo và đã có trong đội hình.",
         );
-      await this.checkSpace(manager, match, dto.positionId ?? null, true);
+      if (match.matchType === "opponent") {
+        if (match.opponentStatus !== "looking")
+          throw new ConflictException("Kèo này đã chọn đối thủ.");
+        if (dto.positionId)
+          throw new BadRequestException(
+            "Kèo tìm đối thủ không chọn theo vị trí.",
+          );
+      } else {
+        await this.checkSpace(manager, match, dto.positionId ?? null, true);
+      }
       const existing = await manager.findOneBy(JoinRequest, {
         matchId: id,
         userId,
       });
       if (existing && ["pending", "accepted"].includes(existing.status))
         throw new ConflictException("Bạn đã gửi yêu cầu hoặc đã tham gia kèo.");
-      if (
-        (await manager.countBy(JoinRequest, { userId, status: "pending" })) >=
-        PENDING_LIMIT
-      )
-        throw new ConflictException(
-          "Bạn đã có 3 yêu cầu chờ duyệt. Hãy chờ phản hồi hoặc rút một yêu cầu.",
-        );
+      if (match.matchType === "teammate") {
+        const pendingCount = await manager
+          .createQueryBuilder(JoinRequest, "jr")
+          .innerJoin("jr.match", "m")
+          .where("jr.userId = :userId", { userId })
+          .andWhere("jr.status = :status", { status: "pending" })
+          .andWhere("m.matchType = :matchType", { matchType: "teammate" })
+          .getCount();
+        if (pendingCount >= PENDING_LIMIT)
+          throw new ConflictException(
+            "Bạn đã có 3 yêu cầu chờ duyệt. Hãy chờ phản hồi hoặc rút một yêu cầu.",
+          );
+      }
       const request = await manager.save(
         JoinRequest,
         manager.create(JoinRequest, {
           ...(existing ?? {}),
           matchId: id,
           userId,
-          positionId: dto.positionId ?? null,
+          positionId:
+            match.matchType === "opponent" ? null : (dto.positionId ?? null),
           message: dto.message ?? "",
+          teamName: dto.teamName ?? "",
+          contactPhone: dto.contactPhone ?? null,
           status: "pending",
         }),
       );
-      return { ...request, withdrawAvailableAt: withdrawAt(request) };
+      return {
+        ...request,
+        withdrawAvailableAt:
+          match.matchType === "opponent" ? null : withdrawAt(request),
+      };
     });
   }
   async withdraw(id: string, userId: string) {
@@ -398,6 +525,14 @@ export class MatchesService {
         throw new ConflictException(
           "Không có yêu cầu hay suất tham gia để hủy.",
         );
+      if (match.matchType === "opponent") {
+        if (request.status === "accepted")
+          throw new ConflictException(
+            "Đội của bạn đã được chọn làm đối thủ. Hãy liên hệ chủ kèo nếu cần thay đổi.",
+          );
+        request.status = "cancelled";
+        return manager.save(request);
+      }
       if (request.status === "accepted") this.assertOpen(match);
       const availableAt = withdrawAt(request);
       if (availableAt && availableAt.getTime() > Date.now())
@@ -448,6 +583,37 @@ export class MatchesService {
         matchId: id,
       });
       if (!request) throw new NotFoundException("Không tìm thấy yêu cầu.");
+      if (match.matchType === "opponent") {
+        if (match.opponentStatus !== "looking")
+          throw new ConflictException("Kèo này đã chọn đối thủ.");
+        if (request.status !== "pending")
+          throw new ConflictException("Yêu cầu đã được xử lý.");
+        request.status = status;
+        const saved = await manager.save(request);
+        if (status === "accepted") {
+          await manager.update(Match, id, { opponentStatus: "matched" });
+          const others = await manager.findBy(JoinRequest, {
+            matchId: id,
+            status: "pending",
+          });
+          const otherIds = others
+            .filter((item) => item.id !== request.id)
+            .map((item) => item.id);
+          const otherUserIds = others
+            .filter((item) => item.id !== request.id)
+            .map((item) => item.userId);
+          if (otherIds.length) {
+            await manager.update(
+              JoinRequest,
+              { id: In(otherIds) },
+              { status: "rejected" },
+            );
+            await notifyMatch(manager, match, "rejected", otherUserIds);
+          }
+        }
+        await notifyMatch(manager, match, status, [request.userId]);
+        return saved;
+      }
       if (request.status !== "pending")
         throw new ConflictException("Yêu cầu đã được xử lý.");
       if (status === "accepted")
@@ -478,20 +644,69 @@ export class MatchesService {
           status: "pending",
         })
       : [];
+    const contactById = new Map(
+      hosted.map((m) => [m.id, m.contactPhone] as const),
+    );
+    const hostedWithMeta = hostedCards.map((m) => ({
+      ...m,
+      contactPhone: contactById.get(m.id) ?? null,
+      pendingCount: pending.filter((r) => r.matchId === m.id).length,
+    }));
     return {
-      hosted: hostedCards.map((m) => ({
-        ...m,
-        pendingCount: pending.filter((r) => r.matchId === m.id).length,
-      })),
+      hosted: hostedWithMeta,
       requests: requests.map((r, index) => ({
         id: r.id,
         status: r.status,
         message: r.message,
+        teamName: r.teamName,
+        contactPhone: r.contactPhone,
         positionId: r.positionId,
         position: r.position?.name ?? null,
-        withdrawAvailableAt: withdrawAt(r),
+        withdrawAvailableAt:
+          r.match.matchType === "opponent" ? null : withdrawAt(r),
         match: joinedCards[index],
       })),
+      opponents: hostedWithMeta.filter(
+        (m) => m.matchType === "opponent" && m.opponentStatus === "matched",
+      ),
+    };
+  }
+  async history(userId: string, query: HistoryMatchesDto) {
+    const now = new Date();
+    const qb = this.db
+      .getRepository(Match)
+      .createQueryBuilder("m")
+      .leftJoinAndSelect("m.host", "host")
+      .where("m.city = :city", { city: MARKET_CITY })
+      .andWhere("m.hidden = false")
+      .andWhere(
+        `(m.status IN ('cancelled', 'completed') OR (m."startsAt" + make_interval(mins => m."durationMinutes")) <= :now)`,
+        { now },
+      )
+      .andWhere(
+        `(m."hostId" = :userId OR EXISTS (SELECT 1 FROM join_requests jr WHERE jr."matchId" = m.id AND jr."userId" = :userId AND jr.status = 'accepted'))`,
+        { userId },
+      );
+    const [matches, total] = await qb
+      .orderBy("m.startsAt", "DESC")
+      .addOrderBy("m.id", "DESC")
+      .skip((query.page - 1) * query.limit)
+      .take(query.limit)
+      .getManyAndCount();
+    const cards = await this.cards(matches);
+    return {
+      items: cards.map((card) => ({
+        ...card,
+        myRole:
+          card.hostId === userId
+            ? ("host" as const)
+            : card.matchType === "opponent"
+              ? ("opponent" as const)
+              : ("player" as const),
+      })),
+      total,
+      page: query.page,
+      limit: query.limit,
     };
   }
 }

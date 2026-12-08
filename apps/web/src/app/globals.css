@@ -2019,6 +2019,119 @@ h1 > span {
 .share-line .text-button {
   font-size: 10px;
 }
+.card-badges {
+  position: absolute;
+  bottom: 13px;
+  left: 16px;
+  right: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  z-index: 2;
+}
+.badge.matched {
+  background: #234733;
+  color: var(--lime);
+}
+.detail-badges {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.host-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  color: var(--ink);
+}
+.host-link:hover strong {
+  color: var(--green);
+  text-decoration: underline;
+}
+.host-link strong {
+  display: block;
+  font-size: 11px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.host-link small {
+  font-size: 9px;
+  color: #8b9480;
+}
+.host-link .avatar.tiny {
+  margin-left: 0;
+}
+.card-teammate-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.spots-chip {
+  font-size: 10px;
+  color: #6d7863;
+}
+.spots-chip strong {
+  color: #46573a;
+}
+.card-opponent-meta small {
+  font-size: 10px;
+  color: #5b6d4c;
+  text-align: right;
+  font-weight: 500;
+}
+.profile-inline-link {
+  color: var(--ink);
+}
+.profile-inline-link:hover {
+  color: var(--green);
+  text-decoration: underline;
+}
+.profile-inline-link.small-link {
+  display: inline-block;
+  margin-left: 8px;
+  font-size: 10px;
+  color: var(--green);
+}
+.host-phone-display {
+  margin-left: auto;
+  text-align: right;
+}
+.host-phone-display small {
+  font-size: 9px;
+  color: #8c987f;
+}
+.host-phone-display strong {
+  font-size: 12px;
+  color: var(--green);
+}
+.my-summary.four {
+  grid-template-columns: repeat(4, 1fr);
+}
+.history-actions {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.opponent-filters {
+  flex-wrap: wrap;
+}
+@media (max-width: 820px) {
+  .my-summary.four {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .history-actions {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .detail-badges {
+    align-items: flex-start;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   * {
     animation: none !important;

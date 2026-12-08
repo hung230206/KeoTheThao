@@ -14,6 +14,7 @@ import { AuthGuard, CurrentUser } from "../auth/auth";
 import {
   DecisionDto,
   EditMatchDto,
+  HistoryMatchesDto,
   JoinDto,
   ListMatchesDto,
   MatchDto,
@@ -30,6 +31,12 @@ export class MatchesController {
   }
   @Get("mine") @UseGuards(AuthGuard) mine(@CurrentUser() userId: string) {
     return this.matches.mine(userId);
+  }
+  @Get("history") @UseGuards(AuthGuard) history(
+    @CurrentUser() userId: string,
+    @Query() query: HistoryMatchesDto,
+  ) {
+    return this.matches.history(userId, query);
   }
   @Get(":id/contact") @UseGuards(AuthGuard) contact(
     @Param("id", ParseUUIDPipe) id: string,

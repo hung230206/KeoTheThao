@@ -2,6 +2,7 @@
 import { useState, type FormEvent } from "react";
 import {
   api,
+  CAN_THO_DISTRICTS,
   levels,
   sports,
   type Match,
@@ -460,6 +461,195 @@ export function MatchForm({
           : initial
             ? "Lưu thay đổi"
             : "Đăng kèo, tìm đồng đội"}
+        <Icon name="arrow" size={18} />
+      </button>
+    </form>
+  );
+}
+
+export function OpponentMatchForm({
+  initial,
+  defaultPhone,
+  onSuccess,
+}: {
+  initial?: Match;
+  defaultPhone?: string;
+  onSuccess: (match: Match) => void;
+}) {
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [tomorrow] = useState(() => {
+    const date = new Date(Date.now() + 86400000);
+    date.setHours(19, 0, 0, 0);
+    return date;
+  });
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    const data = Object.fromEntries(new FormData(e.currentTarget));
+    const payload = {
+      ...(!initial ? { matchType: "opponent" as const, sport: "football" as const } : {}),
+      title: String(data.title ?? ""),
+      pitchSize: Number(data.pitchSize),
+      level: String(data.level ?? "all"),
+      startsAt: new Date(data.startsAt as string).toISOString(),
+      durationMinutes: Number(data.durationMinutes),
+      district: String(data.district ?? ""),
+      venue: String(data.venue ?? ""),
+      address: String(data.address ?? ""),
+      contactPhone: String(data.contactPhone ?? ""),
+      description: String(data.description ?? ""),
+    };
+    try {
+      onSuccess(
+        await api<Match>(initial ? `/matches/${initial.id}` : "/matches", {
+          method: initial ? "PATCH" : "POST",
+          body: JSON.stringify(payload),
+        }),
+      );
+    } catch (err) {
+      setError(message(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <form className="form-stack" onSubmit={submit}>
+      <label>
+        Tên kèo
+        <input
+          name="title"
+          placeholder="VD: FC Ninh Kiều tìm đối giao hữu sân 5"
+          defaultValue={initial?.title}
+          minLength={5}
+          maxLength={120}
+          required
+        />
+      </label>
+      <div className="form-grid">
+        <label>
+          Loại sân bóng đá
+          <select
+            name="pitchSize"
+            defaultValue={initial?.pitchSize ?? "5"}
+            required
+          >
+            <option value="5">Sân 5 người</option>
+            <option value="7">Sân 7 người</option>
+          </select>
+        </label>
+        <label>
+          Trình độ
+          <select name="level" defaultValue={initial?.level ?? "all"}>
+            {Object.entries(levels).map(([id, label]) => (
+              <option key={id} value={id}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Giờ bắt đầu (giờ trên thiết bị)
+          <input
+            name="startsAt"
+            type="datetime-local"
+            defaultValue={localDate(
+              initial ? new Date(initial.startsAt) : tomorrow,
+            )}
+            min={localDate(new Date())}
+            required
+          />
+        </label>
+        <label>
+          Thời lượng (phút)
+          <input
+            name="durationMinutes"
+            type="number"
+            min={30}
+            max={360}
+            defaultValue={initial?.durationMinutes ?? 90}
+            required
+          />
+        </label>
+        <label>
+          Khu vực (Cần Thơ)
+          <input
+            name="district"
+            list="can-tho-districts-form"
+            defaultValue={initial?.district ?? ""}
+            placeholder="VD: Ninh Kiều"
+            required
+            minLength={2}
+            maxLength={80}
+          />
+          <datalist id="can-tho-districts-form">
+            {CAN_THO_DISTRICTS.map((d) => (
+              <option key={d} value={d} />
+            ))}
+          </datalist>
+        </label>
+        <label>
+          Số điện thoại liên hệ
+          <input
+            name="contactPhone"
+            type="tel"
+            autoComplete="tel"
+            placeholder="09xxxxxxxx"
+            defaultValue={initial?.contactPhone ?? defaultPhone ?? ""}
+            maxLength={20}
+            required
+          />
+        </label>
+      </div>
+      <label>
+        Tên sân
+        <input
+          name="venue"
+          defaultValue={initial?.venue}
+          placeholder="VD: Sân bóng đá Đại học Cần Thơ"
+          required
+          minLength={2}
+          maxLength={160}
+        />
+      </label>
+      <label>
+        Địa chỉ cụ thể
+        <input
+          name="address"
+          defaultValue={initial?.address}
+          placeholder="Số nhà, đường, phường"
+          required
+          minLength={5}
+          maxLength={240}
+        />
+      </label>
+      <label>
+        Ghi chú
+        <textarea
+          name="description"
+          defaultValue={initial?.description}
+          placeholder="Áo đấu, cách chia tiền sân, lưu ý cho đội đối thủ…"
+          maxLength={3000}
+          rows={4}
+        />
+      </label>
+      <p className="field-help">
+        Thành viên đã đăng nhập có thể xem số điện thoại liên hệ để trao đổi
+        trước trận. Khi bạn chọn một đội đối thủ, kèo sẽ chuyển ngay sang trạng
+        thái Đã chọn đối thủ.
+      </p>
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+      <button className="button primary full" disabled={busy}>
+        {busy
+          ? "Đang lưu…"
+          : initial
+            ? "Lưu thay đổi kèo đối thủ"
+            : "Đăng kèo tìm đối thủ"}
         <Icon name="arrow" size={18} />
       </button>
     </form>

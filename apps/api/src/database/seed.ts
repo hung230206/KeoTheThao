@@ -62,6 +62,9 @@ async function seed() {
       }
       const games: {
         title: string;
+        matchType?: "teammate" | "opponent";
+        opponentStatus?: "looking" | "matched" | null;
+        contactPhone?: string | null;
         sport: Sport;
         pitchSize?: PitchSize;
         venue: string;
@@ -159,6 +162,34 @@ async function seed() {
           fee: 50000,
           positions: [],
         },
+        {
+          title: "FC Ninh Kiều tìm đối giao hữu sân 5",
+          matchType: "opponent",
+          opponentStatus: "looking",
+          contactPhone: "+84900000001",
+          sport: "football",
+          pitchSize: 5,
+          venue: "Sân bóng đá demo Ninh Kiều",
+          district: "Ninh Kiều",
+          address: "Địa điểm minh họa tại Cần Thơ",
+          capacity: 10,
+          fee: 0,
+          positions: [],
+        },
+        {
+          title: "FC Cái Răng tìm kèo sân 7 cuối tuần",
+          matchType: "opponent",
+          opponentStatus: "looking",
+          contactPhone: "+84900000001",
+          sport: "football",
+          pitchSize: 7,
+          venue: "Sân bóng đá demo Cái Răng",
+          district: "Cái Răng",
+          address: "Địa điểm minh họa tại Cần Thơ",
+          capacity: 14,
+          fee: 0,
+          positions: [],
+        },
       ];
       for (let i = 0; i < games.length; i++) {
         const game = games[i];
@@ -198,6 +229,20 @@ async function seed() {
               ),
             )
           : [];
+        if (game.matchType === "opponent") {
+          await manager.save(
+            JoinRequest,
+            manager.create(JoinRequest, {
+              matchId: match.id,
+              userId: users[1].id,
+              teamName: "FC Tây Đô",
+              contactPhone: "+84900000002",
+              message: "Đội mình đá vui vẻ, đúng giờ, nhận kèo nhé!",
+              status: "pending",
+            }),
+          );
+          continue;
+        }
         for (let j = 2; j < Math.min(5, game.capacity); j++) {
           await manager.save(
             JoinRequest,
