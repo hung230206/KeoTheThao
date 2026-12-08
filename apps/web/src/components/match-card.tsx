@@ -1,3 +1,4 @@
+"use client";
 import Link from "next/link";
 import {
   dateLabel,
@@ -7,6 +8,13 @@ import {
   timeLabel,
   type Match,
 } from "../lib/api";
+import {
+  getAcceptedCount,
+  getMatchTimeBoundaries,
+  getMatchTimeStatus,
+  getRecruitmentCount,
+  matchTimeStatusLabels,
+} from "../lib/match-time";
 import { Icon, FootballIcon } from "./icons";
 import { useNow } from "../lib/use-now";
 
@@ -20,9 +28,19 @@ export function MatchCard({
   label?: string;
 }) {
   const teammate = match.matchType === "teammate";
-  const now = useNow();
-  const closed =
-    match.status !== "open" || new Date(match.startsAt).getTime() <= now;
+  const now = useNow(getMatchTimeBoundaries(match));
+  const timeStatus = getMatchTimeStatus(match, now);
+  const recruitmentCount = getRecruitmentCount(match);
+  const acceptedCount = getAcceptedCount(match);
+  const badgeTone =
+    timeStatus === "upcoming"
+      ? "light"
+      : timeStatus === "ongoing"
+        ? "ongoing"
+        : timeStatus === "cancelled"
+          ? "cancelled"
+          : "neutral";
+
   return (
     <article className="match-card">
       <button
@@ -34,6 +52,7 @@ export function MatchCard({
         <span className="sport-label">
           <FootballIcon size={17} />
           Bóng đá
+          {match.pitchSize ? ` · Sân ${match.pitchSize}` : ""}
         </span>
         <span className="court-lines" aria-hidden="true">
           <span />
@@ -41,69 +60,65 @@ export function MatchCard({
         <span className="art-ball">
           <FootballIcon size={76} />
         </span>
-        <span
-          className={`badge ${!closed && (!teammate || match.spotsLeft > 0) ? "light" : "neutral"}`}
-        >
-          {match.status === "cancelled"
-            ? "Đã hủy"
-            : match.status === "completed"
-              ? "Hoàn thành"
-              : closed
-                ? "Đã bắt đầu"
-                : !teammate
-                  ? "Chưa bắt đầu"
-                  : match.spotsLeft > 0
-                    ? `Còn ${match.spotsLeft} chỗ`
-                    : "Đã đủ người"}
+        <span className={`badge ${badgeTone}`}>
+          {matchTimeStatusLabels[timeStatus]}
         </span>
       </button>
       <div className="card-content">
         <div className="card-date">
           <span>{dateLabel(match.startsAt)}</span>
           <span>{timeLabel(match.startsAt)}</span>
+          <span>{match.durationMinutes} phút</span>
         </div>
         <h3>
-          <button onClick={() => onSelect(match)}>{match.title}</button>
+          <button type="button" onClick={() => onSelect(match)}>
+            {match.title}
+          </button>
         </h3>
         <p className="card-place">
           <Icon name="pin" size={16} />
           <span>
             {match.venue}
             <small>
-              {match.district} · {match.city}
+              {match.address} · {match.district}
             </small>
           </span>
         </p>
         <div className="card-level">
           {match.pitchSize && <span>Sân {match.pitchSize} người</span>}
           <span>{levels[match.level]}</span>
-          <span>{match.durationMinutes} phút</span>
         </div>
-        <Link className="profile-link" href={`/users/${match.host.id}`}>
-          {match.host.name}
-        </Link>
+        <div className="card-host">
+          <span className="avatar tiny" aria-hidden="true">
+            {initials(match.host.name)}
+          </span>
+          <span>
+            Chủ kèo:{" "}
+            <Link
+              href={`/users/${match.host.id}`}
+              className="host-profile-link"
+            >
+              {match.host.name}
+            </Link>
+          </span>
+        </div>
         {teammate && (
           <div className="card-bottom">
             <div className="player-preview">
-              <div className="avatar-stack">
-                {match.participants.slice(0, 3).map((p, i) => (
-                  <span
-                    key={p.id}
-                    className={`avatar tiny tint-${i}`}
-                    title={p.name}
-                  >
-                    {initials(p.name)}
-                  </span>
-                ))}
-              </div>
-              <span>
-                <strong>{match.playerCount}</strong>/{match.capacity}
+              <span
+                className={`spots-pill ${match.spotsLeft > 0 ? "open" : "full"}`}
+              >
+                {match.spotsLeft > 0
+                  ? `Còn tuyển ${match.spotsLeft}/${recruitmentCount} người`
+                  : `Đã đủ người (${acceptedCount}/${recruitmentCount})`}
               </span>
             </div>
-            <div className="card-price">
-              <strong>{money(match.fee)}</strong>
-              {match.fee > 0 && <small>/ người</small>}
-            </div>
+            {match.fee > 0 && (
+              <div className="card-price">
+                <strong>{money(match.fee)}</strong>
+                <small>/ người</small>
+              </div>
+            )}
           </div>
         )}
         {label && <div className="card-state">{label}</div>}

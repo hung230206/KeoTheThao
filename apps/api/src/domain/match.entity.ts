@@ -20,6 +20,13 @@ import type {
 @Entity("matches")
 @Index("matches_status_starts_at", ["status", "startsAt"])
 @Index("matches_host", ["hostId"])
+@Index("matches_teammate_discovery", [
+  "matchType",
+  "sport",
+  "status",
+  "startsAt",
+])
+@Check("matches_match_type_check", `"matchType" IN ('teammate','opponent')`)
 @Check(
   "matches_sport_check",
   "sport IN ('football','badminton','basketball','volleyball','tennis','pickleball')",
@@ -28,7 +35,6 @@ import type {
   "matches_level_check",
   "level IN ('all','beginner','intermediate','advanced')",
 )
-@Check("matches_match_type_check", `"matchType" IN ('teammate','opponent')`)
 @Check("matches_status_check", "status IN ('open','cancelled','completed')")
 @Check(
   "matches_pitch_size_check",
@@ -47,10 +53,10 @@ export class Match {
     foreignKeyConstraintName: "matches_hostId_fkey",
   })
   host: User;
-  @Column({ length: 120 }) title: string;
-  @Column({ type: "varchar", length: 20 }) sport: Sport;
   @Column({ type: "varchar", length: 20, default: "teammate" })
   matchType: MatchType;
+  @Column({ length: 120 }) title: string;
+  @Column({ type: "varchar", length: 20 }) sport: Sport;
   @Column({ type: "varchar", length: 20, default: "all" }) level: Level;
   @Column({ type: "smallint", nullable: true }) pitchSize: PitchSize | null;
   @Column({ length: 80 }) city: string;
@@ -63,6 +69,8 @@ export class Match {
   @Column({ type: "integer" }) capacity: number;
   @Column({ type: "integer", default: 0 }) fee: number;
   @Column({ type: "text", default: "" }) description: string;
+  @Column({ type: "varchar", length: 12, nullable: true, select: false })
+  contactPhone: string | null;
   @Column({ type: "varchar", length: 20, default: "open" }) status: MatchStatus;
   @CreateDateColumn({ type: "timestamptz" }) createdAt: Date;
 }

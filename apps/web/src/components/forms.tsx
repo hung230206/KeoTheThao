@@ -1,5 +1,5 @@
 "use client";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import {
   api,
   footballPositions,
@@ -8,6 +8,11 @@ import {
   type Account,
   type Match,
 } from "../lib/api";
+import {
+  tomorrowEveningInVietnam,
+  validateVietnamPhone,
+  vietnamDateTimeValue,
+} from "../lib/match-time";
 import { Icon } from "./icons";
 
 const message = (error: unknown) =>
@@ -266,42 +271,61 @@ export function AuthForm({
   );
 }
 
-const vietnamOffsetMs = 7 * 60 * 60 * 1000;
-function vietnamDate(date: Date) {
-  return new Date(date.getTime() + vietnamOffsetMs).toISOString().slice(0, 16);
-}
-
 export function MatchForm({
   initial,
+  defaultContactPhone,
   onSuccess,
 }: {
   initial?: Match;
+  defaultContactPhone?: string;
   onSuccess: (match: Match) => void;
 }) {
   const [positions, setPositions] = useState<
     { name: string; quantity: number }[]
   >([]);
+  const [contactPhone, setContactPhone] = useState(defaultContactPhone ?? "");
+  const [loadingContact, setLoadingContact] = useState(!!initial);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [tomorrow] = useState(() => {
-    const date = new Date(Date.now() + vietnamOffsetMs);
-    date.setUTCDate(date.getUTCDate() + 1);
-    date.setUTCHours(19, 0, 0, 0);
-    return date.toISOString().slice(0, 16);
-  });
+  const [tomorrow] = useState(tomorrowEveningInVietnam);
+  useEffect(() => {
+    if (!initial) return;
+    let active = true;
+    api<{ phoneNumber: string | null }>(`/matches/${initial.id}/contact`)
+      .then((res) => {
+        if (active && res.phoneNumber) setContactPhone(res.phoneNumber);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoadingContact(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [initial]);
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    const normalizedPhone = validateVietnamPhone(contactPhone);
+    if (!normalizedPhone) {
+      setError("Số điện thoại liên hệ Việt Nam không hợp lệ.");
+      return;
+    }
     setBusy(true);
     setError("");
     const data = Object.fromEntries(new FormData(e.currentTarget));
     const payload = {
       ...data,
+      contactPhone: normalizedPhone,
       ...(data.pitchSize ? { pitchSize: Number(data.pitchSize) } : {}),
       startsAt: new Date(`${data.startsAt}+07:00`).toISOString(),
       durationMinutes: Number(data.durationMinutes),
       fee: Number(data.fee),
       ...(!initial
-        ? { sport: "football", capacity: Number(data.capacity), positions }
+        ? {
+            matchType: "teammate",
+            recruitmentCount: Number(data.recruitmentCount),
+            positions,
+          }
         : {}),
     };
     try {
@@ -361,9 +385,11 @@ export function MatchForm({
             name="startsAt"
             type="datetime-local"
             defaultValue={
-              initial ? vietnamDate(new Date(initial.startsAt)) : tomorrow
+              initial
+                ? vietnamDateTimeValue(new Date(initial.startsAt))
+                : tomorrow
             }
-            min={vietnamDate(new Date())}
+            min={vietnamDateTimeValue(new Date())}
             required
           />
         </label>
@@ -415,17 +441,31 @@ export function MatchForm({
       <div className="form-grid">
         {!initial && (
           <label>
-            Tổng số người (gồm bạn)
+            Số người cần tuyển thêm
             <input
-              name="capacity"
+              name="recruitmentCount"
               type="number"
-              min={2}
-              max={100}
-              defaultValue={10}
+              min={1}
+              max={99}
+              defaultValue={9}
               required
             />
           </label>
         )}
+        <label>
+          Số điện thoại liên hệ của kèo
+          <input
+            name="contactPhone"
+            type="tel"
+            autoComplete="tel"
+            placeholder="09xxxxxxxx"
+            value={contactPhone}
+            onChange={(event) => setContactPhone(event.target.value)}
+            disabled={loadingContact}
+            maxLength={20}
+            required
+          />
+        </label>
         <label>
           Chi phí dự kiến / người (VNĐ)
           <input
@@ -529,7 +569,7 @@ export function MatchForm({
           {error}
         </p>
       )}
-      <button className="button primary full" disabled={busy}>
+      <button className="button primary full" disabled={busy || loadingContact}>
         {busy
           ? "Đang lưu…"
           : initial

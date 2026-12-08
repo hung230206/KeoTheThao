@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useNow } from "../lib/use-now";
+import { vietnamDayRange } from "../lib/match-time";
 import {
   api,
   dateLabel,
@@ -13,7 +14,7 @@ import {
   type Mine,
   type Account,
 } from "../lib/api";
-import { Icon, FootballIcon, type IconName } from "./icons";
+import { Icon, FootballIcon } from "./icons";
 import { MatchCard } from "./match-card";
 import { Modal } from "./modal";
 import { AuthForm, MatchForm, ProfileForm } from "./forms";
@@ -21,24 +22,7 @@ import { CommunityPanel } from "./community";
 import { MatchDetail } from "./match-detail";
 import { ProfileAvatar, ProfileTags, PublicUserProfile } from "./user-profile";
 
-const navigation = [
-  {
-    id: "discover",
-    href: "/tim-dong-doi",
-    title: "Tìm đồng đội",
-    icon: "users",
-  },
-  { id: "opponent", href: "/tim-doi-thu", title: "Tìm đối thủ", icon: "grid" },
-  { id: "mine", href: "/keo-cua-toi", title: "Kèo của tôi", icon: "calendar" },
-  { id: "history", href: "/lich-su", title: "Lịch sử", icon: "clock" },
-  { id: "profile", href: "/ho-so", title: "Hồ sơ", icon: "user" },
-] as const satisfies readonly {
-  id: string;
-  href: string;
-  title: string;
-  icon: IconName;
-}[];
-type View = (typeof navigation)[number]["id"] | "publicProfile";
+import { navigation, SiteNavigation, type SiteView } from "./site-navigation";
 type Page = { items: Match[]; total: number; page: number; limit: number };
 const emptyMine: Mine = { hosted: [], requests: [] };
 
@@ -46,7 +30,7 @@ export default function Dashboard({
   view = "discover",
   profileId,
 }: {
-  view?: View;
+  view?: SiteView;
   profileId?: string;
 }) {
   const now = useNow();
@@ -144,8 +128,11 @@ export default function Dashboard({
       if (query) params.set("q", query);
       if (available) params.set("available", "true");
       if (date) {
-        params.set("from", `${date}T00:00:00+07:00`);
-        params.set("to", `${date}T23:59:59.999+07:00`);
+        const range = vietnamDayRange(date);
+        if (range) {
+          params.set("from", range.from);
+          params.set("to", range.to);
+        }
       }
       try {
         const data = await api<Page>(`/matches?${params}`);
@@ -256,23 +243,7 @@ export default function Dashboard({
           </span>
         </Link>
         <p className="sidebar-caption">CHƠI CÙNG NHAU</p>
-        <nav aria-label="Điều hướng chính">
-          {navigation.map((n) => (
-            <Link
-              href={n.href}
-              key={n.id}
-              className={`nav-item ${view === n.id ? "active" : ""}`}
-              aria-label={n.title}
-              aria-current={view === n.id ? "page" : undefined}
-            >
-              <Icon name={n.icon} />
-              <span>{n.title}</span>
-              {n.id === "mine" && pendingCount > 0 && (
-                <span className="nav-count">{pendingCount}</span>
-              )}
-            </Link>
-          ))}
-        </nav>
+        <SiteNavigation view={view} pendingCount={pendingCount} />
         <div className="sidebar-bottom">
           {nextMatch ? (
             <button className="up-next" onClick={() => openMatch(nextMatch)}>
@@ -358,19 +329,7 @@ export default function Dashboard({
             )}
           </div>
         </header>
-        <nav className="mobile-nav" aria-label="Điều hướng di động">
-          {navigation.map((n) => (
-            <Link
-              href={n.href}
-              key={n.id}
-              className={view === n.id ? "active" : ""}
-              aria-current={view === n.id ? "page" : undefined}
-            >
-              <Icon name={n.icon} size={18} />
-              {n.title}
-            </Link>
-          ))}
-        </nav>
+        <SiteNavigation view={view} mobile />
         <main className="main-content" id="main-content">
           {searching && (
             <>
@@ -835,7 +794,9 @@ export default function Dashboard({
           onClose={() => setModal(null)}
         >
           <MatchForm
+            key={modal === "edit" ? (editMatch?.id ?? "edit") : "create"}
             initial={modal === "edit" ? editMatch : undefined}
+            defaultContactPhone={user?.phoneNumber}
             onSuccess={(match) => {
               setModal(null);
               setSelected(match);

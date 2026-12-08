@@ -79,6 +79,12 @@ export class MatchesController {
   ) {
     return this.matches.join(id, userId, dto);
   }
+  @Get(":id/requests/me") @UseGuards(AuthGuard) ownRequest(
+    @Param("id", ParseUUIDPipe) id: string,
+    @CurrentUser() userId: string,
+  ) {
+    return this.matches.ownRequest(id, userId);
+  }
   @Delete(":id/requests/me") @UseGuards(AuthGuard) withdraw(
     @Param("id", ParseUUIDPipe) id: string,
     @CurrentUser() userId: string,
