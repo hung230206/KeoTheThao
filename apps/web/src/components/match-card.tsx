@@ -5,6 +5,7 @@ import {
   initials,
   levels,
   money,
+  opponentStatusLabels,
   timeLabel,
   type Match,
 } from "../lib/api";
@@ -28,6 +29,10 @@ export function MatchCard({
   label?: string;
 }) {
   const teammate = match.matchType === "teammate";
+  const isOpponent = match.matchType === "opponent";
+  const opponentStatus = isOpponent
+    ? (match.opponentStatus ?? "looking")
+    : null;
   const now = useNow(getMatchTimeBoundaries(match));
   const timeStatus = getMatchTimeStatus(match, now);
   const recruitmentCount = getRecruitmentCount(match);
@@ -51,7 +56,7 @@ export function MatchCard({
       >
         <span className="sport-label">
           <FootballIcon size={17} />
-          Bóng đá
+          {isOpponent ? "Đội đấu đội" : "Bóng đá"}
           {match.pitchSize ? ` · Sân ${match.pitchSize}` : ""}
         </span>
         <span className="court-lines" aria-hidden="true">
@@ -60,8 +65,19 @@ export function MatchCard({
         <span className="art-ball">
           <FootballIcon size={76} />
         </span>
-        <span className={`badge ${badgeTone}`}>
-          {matchTimeStatusLabels[timeStatus]}
+        <span className="card-badges">
+          <span className={`badge ${badgeTone}`}>
+            {matchTimeStatusLabels[timeStatus]}
+          </span>
+          {isOpponent && opponentStatus && (
+            <span
+              className={`badge ${
+                opponentStatus === "looking" ? "light" : "matched"
+              }`}
+            >
+              {opponentStatusLabels[opponentStatus]}
+            </span>
+          )}
         </span>
       </button>
       <div className="card-content">
@@ -101,6 +117,15 @@ export function MatchCard({
               {match.host.name}
             </Link>
           </span>
+          {isOpponent && (
+            <span className="card-opponent-meta">
+              <small>
+                {match.selectedOpponent
+                  ? `Đối thủ: ${match.selectedOpponent.teamName}`
+                  : "Tìm đội giao hữu"}
+              </small>
+            </span>
+          )}
         </div>
         {teammate && (
           <div className="card-bottom">

@@ -15,7 +15,7 @@ import { TeammateFilters, type TeammateFilterState } from "./teammate-filters";
 import { TeammateMatchForm } from "./teammate-form";
 
 type Page = { items: Match[]; total: number; page: number; limit: number };
-const emptyMine: Mine = { hosted: [], requests: [] };
+const emptyMine: Mine = { hosted: [], requests: [], opponents: [] };
 
 export function TeammatePage() {
   const router = useRouter();

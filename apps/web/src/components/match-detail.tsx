@@ -7,6 +7,8 @@ import {
   initials,
   levels,
   money,
+  opponentRequestLabels,
+  opponentStatusLabels,
   requestLabels,
   timeLabel,
   type HostRequest,
@@ -50,7 +52,9 @@ export function MatchDetail({
   const [statusOverride, setStatus] = useState<JoinRequest["status"]>();
   const status = statusOverride ?? ownDetail?.status ?? ownRequest?.status;
   const [requests, setRequests] = useState<HostRequest[]>([]);
+  const [hostContactPhone, setHostContactPhone] = useState<string | null>(null);
   const [positionId, setPositionId] = useState("");
+  const [teamName, setTeamName] = useState("");
   const [note, setNote] = useState("");
   const [contactPhone, setContactPhone] = useState(user?.phoneNumber ?? "");
   const [phoneTouched, setPhoneTouched] = useState(false);
@@ -61,7 +65,14 @@ export function MatchDetail({
     "cancelled" | "completed" | "withdraw" | null
   >(null);
   const isHost = match.hostId === user?.id;
-  const teammate = initial.matchType === "teammate";
+  const teammate = match.matchType === "teammate";
+  const isOpponent = match.matchType === "opponent";
+  const opponentStatus = isOpponent
+    ? (match.opponentStatus ?? "looking")
+    : null;
+  const requestBase = isOpponent
+    ? `/matches/${match.id}/opponent-requests`
+    : `/matches/${match.id}/requests`;
   const now = useNow(getMatchTimeBoundaries(match));
   const timeStatus = getMatchTimeStatus(match, now);
   const isOpen =
@@ -81,14 +92,15 @@ export function MatchDetail({
   const syncDetail = useCallback(async () => {
     const fresh = await api<Match>(`/matches/${initial.id}`);
     setMatch(fresh);
-    if (!teammate) return;
+    const reqPath =
+      fresh.matchType === "opponent"
+        ? `/matches/${initial.id}/opponent-requests`
+        : `/matches/${initial.id}/requests`;
     if (isHost) {
-      setRequests(await api<HostRequest[]>(`/matches/${initial.id}/requests`));
+      setRequests(await api<HostRequest[]>(reqPath));
     } else if (user) {
       try {
-        const mineReq = await api<OwnJoinRequest>(
-          `/matches/${initial.id}/requests/me`,
-        );
+        const mineReq = await api<OwnJoinRequest>(`${reqPath}/me`);
         setOwnDetail(mineReq);
         setStatus(mineReq.status);
         if (!phoneTouched && mineReq.contactPhone) {
@@ -98,17 +110,19 @@ export function MatchDetail({
         setOwnDetail(null);
       }
     }
-  }, [initial.id, isHost, user, phoneTouched, teammate]);
+  }, [initial.id, isHost, user, phoneTouched]);
 
   useEffect(() => {
-    if (!user || !teammate) return;
+    if (!user) return;
     let active = true;
+    const reqPath =
+      initial.matchType === "opponent"
+        ? `/matches/${initial.id}/opponent-requests`
+        : `/matches/${initial.id}/requests`;
     async function load() {
       if (isHost) {
         try {
-          const data = await api<HostRequest[]>(
-            `/matches/${initial.id}/requests`,
-          );
+          const data = await api<HostRequest[]>(reqPath);
           if (active) setRequests(data);
         } catch (err) {
           if (active)
@@ -118,11 +132,20 @@ export function MatchDetail({
                 : "Không tải được danh sách yêu cầu.",
             );
         }
+        if (initial.matchType === "opponent") {
+          try {
+            const contact = await api<{ phoneNumber: string | null }>(
+              `/matches/${initial.id}/contact`,
+            );
+            if (active && contact.phoneNumber)
+              setHostContactPhone(contact.phoneNumber);
+          } catch {
+            // Ignore contact fetch failure.
+          }
+        }
       } else {
         try {
-          const data = await api<OwnJoinRequest>(
-            `/matches/${initial.id}/requests/me`,
-          );
+          const data = await api<OwnJoinRequest>(`${reqPath}/me`);
           if (active) {
             setOwnDetail(data);
             setStatus(data.status);
@@ -137,7 +160,7 @@ export function MatchDetail({
     return () => {
       active = false;
     };
-  }, [initial.id, isHost, user, teammate]);
+  }, [initial.id, initial.matchType, isHost, user]);
 
   async function action(
     path: string,
@@ -220,15 +243,28 @@ export function MatchDetail({
       <div className="detail-banner green">
         <FootballIcon size={58} />
         <div>
-          <span className="sport-label">Bóng đá</span>
+          <span className="sport-label">
+            {isOpponent ? "Đội đấu đội · Bóng đá" : "Bóng đá"}
+          </span>
           <p>
             {levels[match.level]}
             {match.pitchSize && ` · Sân ${match.pitchSize} người`}
           </p>
         </div>
-        <span className={`badge ${badgeTone}`}>
-          {matchTimeStatusLabels[timeStatus]}
-        </span>
+        <div className="detail-badges">
+          <span className={`badge ${badgeTone}`}>
+            {matchTimeStatusLabels[timeStatus]}
+          </span>
+          {isOpponent && opponentStatus && (
+            <span
+              className={`badge ${
+                opponentStatus === "looking" ? "light" : "matched"
+              }`}
+            >
+              {opponentStatusLabels[opponentStatus]}
+            </span>
+          )}
+        </div>
       </div>
       <div className="detail-facts">
         <div>
@@ -250,30 +286,53 @@ export function MatchDetail({
             </small>
           </span>
         </div>
-        {teammate && (
-          <div>
-            <Icon name="users" />
-            <span>
-              {match.spotsLeft > 0
-                ? `Còn tuyển ${match.spotsLeft} / ${recruitmentCount} người`
-                : `Đã đủ ${recruitmentCount} người tuyển thêm`}
-              <small>
-                Đã duyệt {acceptedCount}/{recruitmentCount} · Tổng{" "}
-                {match.playerCount} người (gồm chủ kèo)
-              </small>
-            </span>
-          </div>
+        {isOpponent ? (
+          <>
+            <div>
+              <Icon name="users" />
+              <span>
+                Đội đấu đội · Sân {match.pitchSize ?? 5} người
+                <small>{levels[match.level]}</small>
+              </span>
+            </div>
+            <div>
+              <Icon name="bolt" />
+              <span>
+                {opponentStatus ? opponentStatusLabels[opponentStatus] : ""}
+                <small>
+                  {match.selectedOpponent
+                    ? `Đã chốt với ${match.selectedOpponent.teamName}`
+                    : "Chủ kèo sẽ chọn 1 đội từ danh sách yêu cầu"}
+                </small>
+              </span>
+            </div>
+          </>
+        ) : (
+          <>
+            <div>
+              <Icon name="users" />
+              <span>
+                {match.spotsLeft > 0
+                  ? `Còn tuyển ${match.spotsLeft} / ${recruitmentCount} người`
+                  : `Đã đủ ${recruitmentCount} người tuyển thêm`}
+                <small>
+                  Đã duyệt {acceptedCount}/{recruitmentCount} · Tổng{" "}
+                  {match.playerCount} người (gồm chủ kèo)
+                </small>
+              </span>
+            </div>
+            <div>
+              <Icon name="bolt" />
+              <span>
+                {money(match.fee)}
+                <small>Chi phí dự kiến mỗi người, trả tại sân</small>
+              </span>
+            </div>
+          </>
         )}
-        <div>
-          <Icon name="bolt" />
-          <span>
-            {money(match.fee)}
-            <small>Chi phí dự kiến mỗi người, trả tại sân</small>
-          </span>
-        </div>
       </div>
       <section className="detail-section">
-        <h3>Lời nhắn từ chủ kèo</h3>
+        <h3>{isOpponent ? "Ghi chú từ đội chủ kèo" : "Lời nhắn từ chủ kèo"}</h3>
         <p className="description">
           {match.description || "Cùng ra sân và có một buổi chơi thật vui!"}
         </p>
@@ -292,8 +351,36 @@ export function MatchDetail({
           {user && !isHost && (
             <HostContact key={match.id + user.id} matchId={match.id} />
           )}
+          {isHost && isOpponent && hostContactPhone && (
+            <div className="host-phone-display">
+              <small>SĐT liên hệ kèo</small>
+              <strong>{hostContactPhone}</strong>
+            </div>
+          )}
         </div>
       </section>
+      {isOpponent && match.selectedOpponent && (
+        <section className="detail-section">
+          <h3>Đối thủ đã chọn</h3>
+          <div className="host-line">
+            <span className="avatar small">
+              {initials(match.selectedOpponent.teamName)}
+            </span>
+            <span>
+              <strong>{match.selectedOpponent.teamName}</strong>
+              <small>
+                Đại diện:{" "}
+                <Link
+                  href={`/users/${match.selectedOpponent.id}`}
+                  className="host-profile-link"
+                >
+                  {match.selectedOpponent.name}
+                </Link>
+              </small>
+            </span>
+          </div>
+        </section>
+      )}
       {teammate && !!match.positions.length && (
         <section className="detail-section">
           <h3>Đội hình đang tìm</h3>
@@ -331,8 +418,7 @@ export function MatchDetail({
           </div>
         </section>
       )}
-      {teammate &&
-        user &&
+      {user &&
         match.status === "completed" &&
         match.participants.some((p) => p.id === user.id) &&
         match.participants.length > 1 && (
@@ -364,11 +450,11 @@ export function MatchDetail({
           </button>
         </div>
       )}
-      {!teammate ? null : isHost ? (
+      {isHost ? (
         <section className="detail-section host-management">
           <div className="section-title">
             <h3>
-              Yêu cầu tham gia{" "}
+              {isOpponent ? "Đội gửi yêu cầu đấu" : "Yêu cầu tham gia"}{" "}
               <span className="count">
                 {requests.filter((r) => r.status === "pending").length}
               </span>
@@ -386,23 +472,32 @@ export function MatchDetail({
           </div>
           {!requests.length && (
             <p className="muted">
-              Chưa có yêu cầu tham gia. Chia sẻ kèo để tìm thêm đồng đội nhé.
+              {isOpponent
+                ? "Chưa có đội nào gửi yêu cầu đấu. Chia sẻ kèo để sớm tìm được đối thủ nhé."
+                : "Chưa có yêu cầu tham gia. Chia sẻ kèo để tìm thêm đồng đội nhé."}
             </p>
           )}
           {requests.map((r) => (
             <div className="request-row" key={r.id}>
-              <span className="avatar small">{initials(r.user.name)}</span>
+              <span className="avatar small">
+                {initials(r.teamName || r.user.name)}
+              </span>
               <div className="request-content">
                 <Link
                   href={`/users/${r.user.id}`}
                   className="host-profile-link"
                 >
-                  <strong>{r.user.name}</strong>
+                  <strong>
+                    {isOpponent && r.teamName
+                      ? `${r.teamName} (${r.user.name})`
+                      : r.user.name}
+                  </strong>
                 </Link>
                 <Reputation user={r.user} />
                 <small>
-                  {r.position?.name ?? "Vị trí tự do"} ·{" "}
-                  {requestLabels[r.status]}
+                  {isOpponent
+                    ? opponentRequestLabels[r.status]
+                    : `${r.position?.name ?? "Vị trí tự do"} · ${requestLabels[r.status]}`}
                 </small>
                 <div className="request-contact">
                   <span>Liên hệ: </span>
@@ -419,34 +514,36 @@ export function MatchDetail({
                 </div>
                 {r.message && <p>{r.message}</p>}
               </div>
-              {r.status === "pending" && isOpen && (
-                <div className="request-actions">
-                  <button
-                    type="button"
-                    className="button small-button"
-                    disabled={busy}
-                    onClick={() =>
-                      action(`/matches/${match.id}/requests/${r.id}`, "PATCH", {
-                        status: "rejected",
-                      })
-                    }
-                  >
-                    Từ chối
-                  </button>
-                  <button
-                    type="button"
-                    className="button primary small-button"
-                    disabled={busy}
-                    onClick={() =>
-                      action(`/matches/${match.id}/requests/${r.id}`, "PATCH", {
-                        status: "accepted",
-                      })
-                    }
-                  >
-                    Duyệt
-                  </button>
-                </div>
-              )}
+              {r.status === "pending" &&
+                isOpen &&
+                (!isOpponent || opponentStatus === "looking") && (
+                  <div className="request-actions">
+                    <button
+                      type="button"
+                      className="button small-button"
+                      disabled={busy}
+                      onClick={() =>
+                        action(`${requestBase}/${r.id}`, "PATCH", {
+                          status: "rejected",
+                        })
+                      }
+                    >
+                      Từ chối
+                    </button>
+                    <button
+                      type="button"
+                      className="button primary small-button"
+                      disabled={busy}
+                      onClick={() =>
+                        action(`${requestBase}/${r.id}`, "PATCH", {
+                          status: "accepted",
+                        })
+                      }
+                    >
+                      {isOpponent ? "Chọn đối thủ" : "Duyệt"}
+                    </button>
+                  </div>
+                )}
             </div>
           ))}
           {match.status === "open" && (
@@ -474,16 +571,134 @@ export function MatchDetail({
         </section>
       ) : !user ? (
         <div className="join-panel">
-          <p>Đăng nhập để gửi lời chào và xin một suất trên sân.</p>
+          <p>
+            {isOpponent
+              ? "Đăng nhập để gửi yêu cầu đấu với đội chủ kèo."
+              : "Đăng nhập để gửi lời chào và xin một suất trên sân."}
+          </p>
           <button
             type="button"
             className="button primary full"
             onClick={onLogin}
           >
-            Đăng nhập để tham gia
+            {isOpponent ? "Đăng nhập để gửi yêu cầu đấu" : "Đăng nhập để tham gia"}
             <Icon name="arrow" size={18} />
           </button>
         </div>
+      ) : isOpponent ? (
+        status === "accepted" ? (
+          <div className="join-panel">
+            <div className="notice success">
+              <Icon name="check" />
+              Đội của bạn đã được chọn làm đối thủ! Hẹn gặp trên sân.
+            </div>
+          </div>
+        ) : status === "pending" &&
+          match.status === "open" &&
+          opponentStatus === "looking" ? (
+          <div className="join-panel">
+            <div className="notice success">
+              <Icon name="check" />
+              <span>
+                Đã gửi yêu cầu đấu. Đang chờ chủ kèo chọn đối thủ.
+                {ownDetail?.contactPhone && (
+                  <small>Số liên hệ đã gửi: {ownDetail.contactPhone}</small>
+                )}
+              </span>
+            </div>
+            <button
+              type="button"
+              className="text-button danger"
+              disabled={busy}
+              onClick={() => setConfirm("withdraw")}
+            >
+              Rút yêu cầu đấu
+            </button>
+          </div>
+        ) : !isOpen ? (
+          <div className="notice">
+            Kèo đã đóng hoặc đã bắt đầu. Hẹn đội bạn ở trận tiếp theo!
+          </div>
+        ) : opponentStatus === "matched" ? (
+          <div className="notice">
+            Kèo này đã chọn đối thủ. Bạn có thể tìm kèo khác ở trang Tìm đối thủ.
+          </div>
+        ) : (
+          <form
+            className="join-panel form-stack"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const normalized = validateVietnamPhone(contactPhone);
+              if (!normalized) {
+                setError(
+                  "Vui lòng nhập số điện thoại liên hệ Việt Nam hợp lệ (VD: 09xxxxxxxx).",
+                );
+                return;
+              }
+              void action(
+                requestBase,
+                "POST",
+                {
+                  teamName: teamName.trim() || user.name,
+                  contactPhone: normalized,
+                  message: note,
+                },
+                "pending",
+              );
+            }}
+          >
+            <h3>
+              {status === "rejected" || status === "cancelled"
+                ? "Gửi lại yêu cầu đấu"
+                : "Gửi yêu cầu đấu"}
+            </h3>
+            <label>
+              Tên đội của bạn
+              <input
+                value={teamName}
+                onChange={(e) => setTeamName(e.target.value)}
+                minLength={2}
+                maxLength={80}
+                placeholder="VD: FC Tây Đô"
+                required
+              />
+            </label>
+            <label>
+              Số điện thoại liên hệ của đội
+              <input
+                name="contactPhone"
+                type="tel"
+                autoComplete="tel"
+                placeholder="09xxxxxxxx"
+                value={contactPhone}
+                onChange={(e) => {
+                  setPhoneTouched(true);
+                  setContactPhone(e.target.value);
+                }}
+                maxLength={20}
+                required
+              />
+            </label>
+            <label>
+              Lời nhắn cho đội chủ kèo (tùy chọn)
+              <textarea
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                maxLength={500}
+                rows={2}
+                placeholder="Trình độ đội, màu áo, lưu ý giờ giấc…"
+              />
+            </label>
+            <button className="button primary full" disabled={busy}>
+              {busy ? "Đang gửi…" : "Gửi yêu cầu đấu"}
+              <Icon name="arrow" size={18} />
+            </button>
+            <p className="field-help">
+              Khi chủ kèo chọn đội của bạn, kèo sẽ được ghép ngay mà không cần
+              xác nhận thêm.
+            </p>
+          </form>
+        )
       ) : (status === "accepted" && isOpen) || status === "pending" ? (
         <div className="join-panel">
           <div className="notice success">
@@ -532,7 +747,7 @@ export function MatchDetail({
               return;
             }
             void action(
-              `/matches/${match.id}/requests`,
+              requestBase,
               "POST",
               {
                 ...(positionId ? { positionId } : {}),
@@ -617,9 +832,11 @@ export function MatchDetail({
         <div className="confirm-panel" role="alert">
           <strong>
             {confirm === "withdraw"
-              ? status === "pending"
-                ? "Bạn muốn rút yêu cầu tham gia này?"
-                : "Bạn muốn rời khỏi kèo này?"
+              ? isOpponent
+                ? "Bạn muốn rút yêu cầu đấu khỏi kèo này?"
+                : status === "pending"
+                  ? "Bạn muốn rút yêu cầu tham gia này?"
+                  : "Bạn muốn rời khỏi kèo này?"
               : confirm === "cancelled"
                 ? "Hủy kèo và các yêu cầu đang chờ?"
                 : "Xác nhận kèo đã diễn ra?"}
@@ -639,12 +856,7 @@ export function MatchDetail({
               disabled={busy}
               onClick={() =>
                 confirm === "withdraw"
-                  ? action(
-                      `/matches/${match.id}/requests/me`,
-                      "DELETE",
-                      undefined,
-                      "cancelled",
-                    )
+                  ? action(`${requestBase}/me`, "DELETE", undefined, "cancelled")
                   : action(`/matches/${match.id}/status`, "PATCH", {
                       status: confirm,
                     })

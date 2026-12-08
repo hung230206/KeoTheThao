@@ -1612,15 +1612,17 @@ test(
           await db.query("SELECT count(*)::int AS total FROM matches")
         )[0].total;
         assert.ok(beforeMatches > 0);
-        // Both branches have a migration with this timestamp. Roll back both, then
+        // Roll back the platform, teammate, and opponent migrations, then
         // reproduce a profile preview that already has the shared match type.
+        await db.undoLastMigration();
         await db.undoLastMigration();
         await db.undoLastMigration();
         const migrations = db.migrations;
         try {
           db.migrations = migrations.filter(
             (migration) =>
-              migration.constructor.name !== "TeammateContracts1793059206000",
+              migration.constructor.name !== "TeammateContracts1793059206000" &&
+              migration.constructor.name !== "OpponentMatches1793059207000",
           );
           await db.runMigrations();
           await db.query(`

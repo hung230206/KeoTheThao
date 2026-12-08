@@ -23,11 +23,13 @@ import {
   GENDERS,
   LEVELS,
   MATCH_TYPES,
+  OPPONENT_STATUSES,
   PITCH_SIZES,
   type FootballPosition,
   type Gender,
   type Level,
   type MatchType,
+  type OpponentStatus,
   type PitchSize,
 } from "./constants";
 
@@ -194,6 +196,16 @@ export class JoinDto {
   })
   contactPhone: string;
 }
+export class OpponentRequestDto {
+  @IsOptional() @Transform(trim) @IsString() @MaxLength(80) teamName?: string;
+  @IsOptional() @Transform(trim) @IsString() @MaxLength(500) message?: string;
+  @ValidateIf((_dto: unknown, value: unknown) => value !== undefined)
+  @Transform(transformPhone)
+  @Matches(PHONE_REGEX, {
+    message: "Số điện thoại liên hệ Việt Nam không hợp lệ.",
+  })
+  contactPhone?: string;
+}
 export class RatingDto {
   @IsUUID() targetId: string;
   @IsInt() @Min(1) @Max(5) score: number;
@@ -214,6 +226,7 @@ export class ListMatchesDto {
   pitchSize?: PitchSize;
   @IsOptional() @Transform(trim) @IsString() @MaxLength(80) district?: string;
   @IsOptional() @IsIn(LEVELS) level?: Level;
+  @IsOptional() @IsIn(OPPONENT_STATUSES) opponentStatus?: OpponentStatus;
   @IsOptional() @Transform(trim) @IsString() @MaxLength(120) q?: string;
   @IsOptional()
   @IsISO8601({ strict: true })
@@ -229,6 +242,10 @@ export class ListMatchesDto {
   to?: string;
   @IsOptional() @IsIn(["true", "false"]) available?: string;
   @IsOptional() @IsIn(["soonest", "newest", "fee"]) sort?: string;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(10000) page = 1;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(30) limit = 12;
+}
+export class HistoryMatchesDto {
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(10000) page = 1;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(30) limit = 12;
 }

@@ -1,6 +1,18 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { api, dateLabel, timeLabel, initials, money } from "../src/lib/api.ts";
+import {
+  api,
+  dateLabel,
+  initials,
+  money,
+  opponentStatusLabels,
+  requestLabelFor,
+  timeLabel,
+} from "../src/lib/api.ts";
+import {
+  getMatchTimeStatus,
+  matchTimeStatusLabels,
+} from "../src/lib/match-time.ts";
 
 test("match times always use Vietnam timezone, including a UTC date boundary", () => {
   assert.match(dateLabel("2026-10-27T18:30:00Z"), /28\/10/);
@@ -25,4 +37,73 @@ test("API sends the session and CSRF header and exposes server validation messag
   assert.equal(sent.url, "/api/matches");
   assert.equal(sent.options.headers["X-KT-Client"], "web");
   assert.equal(sent.options.credentials, "same-origin");
+});
+test("match time status prioritizes cancelled, then ended/completed, then ongoing/upcoming at exact boundaries", () => {
+  const start = Date.parse("2026-12-10T19:00:00+07:00");
+  const end = start + 90 * 60_000;
+  const base = {
+    startsAt: "2026-12-10T19:00:00+07:00",
+    durationMinutes: 90,
+  };
+  assert.equal(
+    getMatchTimeStatus({ ...base, status: "cancelled" }, start - 60_000),
+    "cancelled",
+  );
+  assert.equal(
+    matchTimeStatusLabels[
+      getMatchTimeStatus({ ...base, status: "cancelled" }, end + 60_000)
+    ],
+    "Đã hủy",
+  );
+  assert.equal(
+    matchTimeStatusLabels[
+      getMatchTimeStatus({ ...base, status: "completed" }, start + 10_000)
+    ],
+    "Đã kết thúc",
+  );
+  assert.equal(
+    matchTimeStatusLabels[
+      getMatchTimeStatus({ ...base, status: "open" }, start - 1)
+    ],
+    "Chưa bắt đầu",
+  );
+  assert.equal(
+    matchTimeStatusLabels[
+      getMatchTimeStatus({ ...base, status: "open" }, start)
+    ],
+    "Đang diễn ra",
+  );
+  assert.equal(
+    matchTimeStatusLabels[
+      getMatchTimeStatus({ ...base, status: "open" }, end - 1)
+    ],
+    "Đang diễn ra",
+  );
+  assert.equal(
+    matchTimeStatusLabels[getMatchTimeStatus({ ...base, status: "open" }, end)],
+    "Đã kết thúc",
+  );
+  assert.equal(opponentStatusLabels.looking, "Đang tìm đối thủ");
+  assert.equal(opponentStatusLabels.matched, "Đã chọn đối thủ");
+  assert.equal(
+    requestLabelFor({
+      status: "accepted",
+      match: { matchType: "opponent", status: "open" },
+    }),
+    "Đã được chọn làm đối thủ",
+  );
+  assert.equal(
+    requestLabelFor({
+      status: "rejected",
+      match: { matchType: "opponent", status: "open" },
+    }),
+    "Chưa được chọn",
+  );
+  assert.equal(
+    requestLabelFor({
+      status: "accepted",
+      match: { matchType: "opponent", status: "cancelled" },
+    }),
+    "Kèo đã bị hủy",
+  );
 });

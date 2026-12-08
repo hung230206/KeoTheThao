@@ -13,6 +13,8 @@ export const levels = {
 };
 export type SportId = "football";
 export type MatchType = "teammate" | "opponent";
+export type OpponentStatus = "looking" | "matched";
+export type HistoryRole = "host" | "player" | "opponent";
 export type Level = keyof typeof levels;
 export type PublicProfile = {
   id: string;
@@ -34,6 +36,12 @@ export type User = {
   bio?: string;
 };
 export type Account = User & PublicProfile;
+export type SelectedOpponent = {
+  id: string;
+  name: string;
+  teamName: string;
+  reputation?: { average: number; count: number } | null;
+};
 export type Position = {
   id: string;
   name: string;
@@ -44,6 +52,9 @@ export type Match = {
   id: string;
   hostId: string;
   matchType: MatchType;
+  opponentStatus: OpponentStatus | null;
+  selectedOpponent?: SelectedOpponent | null;
+  myRole?: HistoryRole;
   host: User;
   title: string;
   sport: SportId;
@@ -73,6 +84,7 @@ export type JoinRequest = {
   id: string;
   status: RequestStatus;
   message: string;
+  teamName?: string;
   positionId: string | null;
   position: string | null;
   match: Match;
@@ -83,6 +95,7 @@ export type OwnJoinRequest = {
   userId: string;
   status: RequestStatus;
   message: string;
+  teamName?: string;
   contactPhone: string | null;
   positionId: string | null;
   position: { id: string; name: string } | null;
@@ -93,17 +106,51 @@ export type HostRequest = {
   id: string;
   status: RequestStatus;
   message: string;
+  teamName?: string;
   contactPhone: string | null;
   user: User;
   position: { id: string; name: string } | null;
 };
-export type Mine = { hosted: Match[]; requests: JoinRequest[] };
+export type Mine = {
+  hosted: Match[];
+  requests: JoinRequest[];
+  opponents: Match[];
+};
+export type HistoryPage = {
+  items: Match[];
+  total: number;
+  page: number;
+  limit: number;
+};
 export const requestLabels: Record<RequestStatus, string> = {
   pending: "Chờ duyệt",
   accepted: "Đã có suất",
   rejected: "Chưa được duyệt",
   cancelled: "Đã hủy yêu cầu",
 };
+export const opponentRequestLabels: Record<RequestStatus, string> = {
+  pending: "Chờ chọn đối thủ",
+  accepted: "Đã được chọn làm đối thủ",
+  rejected: "Chưa được chọn",
+  cancelled: "Đã rút yêu cầu",
+};
+export const opponentStatusLabels: Record<OpponentStatus, string> = {
+  looking: "Đang tìm đối thủ",
+  matched: "Đã chọn đối thủ",
+};
+export const historyRoleLabels: Record<HistoryRole, string> = {
+  host: "Tôi tổ chức",
+  player: "Đã có suất tham gia",
+  opponent: "Đã được chọn làm đối thủ",
+};
+export function requestLabelFor(
+  request: Pick<JoinRequest, "status" | "match">,
+): string {
+  if (request.match.status === "cancelled") return "Kèo đã bị hủy";
+  return request.match.matchType === "opponent"
+    ? opponentRequestLabels[request.status]
+    : requestLabels[request.status];
+}
 
 export async function api<T>(
   path: string,
