@@ -797,14 +797,15 @@ export class MatchesService {
     });
   }
   async mine(userId: string) {
+    const visibleMatches = { ...footballMarket, hidden: false };
     const [hosted, requests] = await Promise.all([
       this.db.manager.find(Match, {
-        where: { hostId: userId, ...footballMarket },
+        where: { hostId: userId, ...visibleMatches },
         relations: { host: true },
         order: { startsAt: "DESC" },
       }),
       this.db.manager.find(JoinRequest, {
-        where: { userId, match: footballMarket },
+        where: { userId, match: visibleMatches },
         relations: { match: { host: true }, position: true },
         order: { updatedAt: "DESC" },
       }),

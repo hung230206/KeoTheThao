@@ -128,6 +128,42 @@ test(
         cookieHeader: response.headers.get("set-cookie"),
       };
     }
+    await t.test(
+      "readiness rejects missing schema and recovers after repair",
+      async () => {
+        const healthy = await request("/ready");
+        assert.equal(healthy.status, 200);
+        assert.deepEqual(healthy.data, { status: "ready" });
+
+        await db.query(
+          'ALTER TABLE matches RENAME COLUMN "opponentStatus" TO qa_missing_opponent_status',
+        );
+        try {
+          const incomplete = await request("/ready");
+          assert.equal(incomplete.status, 503);
+          assert.equal(incomplete.data.message, "Database is not ready.");
+          assert.equal((await request("/health")).status, 200);
+        } finally {
+          await db.query(
+            'ALTER TABLE matches RENAME COLUMN qa_missing_opponent_status TO "opponentStatus"',
+          );
+        }
+        assert.equal((await request("/ready")).status, 200);
+
+        await db.query(
+          "ALTER TABLE notifications RENAME TO qa_missing_notifications",
+        );
+        try {
+          assert.equal((await request("/ready")).status, 503);
+        } finally {
+          await db.query(
+            "ALTER TABLE qa_missing_notifications RENAME TO notifications",
+          );
+        }
+        assert.equal((await request("/ready")).status, 200);
+      },
+    );
+
     const requestCode = (phoneNumber) =>
       request("/auth/code", {
         method: "POST",
@@ -1025,6 +1061,18 @@ test(
       });
       const report = reviews.data.find((item) => item.matchId === id);
       assert.ok(report);
+      const visibleHosted = await request("/matches/mine", {
+        cookie: host.cookie,
+      });
+      assert.equal(visibleHosted.status, 200);
+      assert.ok(visibleHosted.data.hosted.some((item) => item.id === id));
+      const visibleRequests = await request("/matches/mine", {
+        cookie: a.cookie,
+      });
+      assert.equal(visibleRequests.status, 200);
+      assert.ok(
+        visibleRequests.data.requests.some((item) => item.match.id === id),
+      );
       assert.equal(
         (
           await request("/moderation/reports/" + report.id, {
@@ -1036,6 +1084,18 @@ test(
         204,
       );
       assert.equal((await request(path)).status, 404);
+      const moderatedHosted = await request("/matches/mine", {
+        cookie: host.cookie,
+      });
+      assert.equal(moderatedHosted.status, 200);
+      assert.ok(!moderatedHosted.data.hosted.some((item) => item.id === id));
+      const moderatedRequests = await request("/matches/mine", {
+        cookie: a.cookie,
+      });
+      assert.equal(moderatedRequests.status, 200);
+      assert.ok(
+        !moderatedRequests.data.requests.some((item) => item.match.id === id),
+      );
       assert.ok(
         (await request("/notifications", { cookie: a.cookie })).data.some(
           (notice) => notice.matchId === id && notice.event === "moderated",
