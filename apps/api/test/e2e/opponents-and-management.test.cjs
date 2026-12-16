@@ -535,6 +535,40 @@ test(
         assert.equal(loserMine.data.requests.length, 1);
         assert.equal(loserMine.data.requests[0].status, "rejected");
         assert.equal(loserMine.data.requests[0].match.id, oppMatch1.id);
+
+        await db.query("UPDATE matches SET hidden = true WHERE id = $1", [
+          oppMatch1.id,
+        ]);
+        try {
+          assert.equal((await request(`/matches/${oppMatch1.id}`)).status, 404);
+          const hiddenHostMine = await request("/matches/mine", {
+            cookie: host.cookie,
+          });
+          assert.equal(hiddenHostMine.status, 200);
+          assert.ok(
+            !hiddenHostMine.data.hosted.some(
+              (item) => item.id === oppMatch1.id,
+            ),
+          );
+          assert.ok(
+            !hiddenHostMine.data.opponents.some(
+              (item) => item.id === oppMatch1.id,
+            ),
+          );
+          const hiddenWinnerMine = await request("/matches/mine", {
+            cookie: winnerUser.cookie,
+          });
+          assert.equal(hiddenWinnerMine.status, 200);
+          assert.ok(
+            !hiddenWinnerMine.data.requests.some(
+              (item) => item.match.id === oppMatch1.id,
+            ),
+          );
+        } finally {
+          await db.query("UPDATE matches SET hidden = false WHERE id = $1", [
+            oppMatch1.id,
+          ]);
+        }
       },
     );
 

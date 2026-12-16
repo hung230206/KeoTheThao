@@ -16,7 +16,7 @@ Các request ghi dữ liệu cần `Content-Type: application/json` và `X-KT-Cl
 | PATCH  | `/auth/me`                         | Đăng nhập     | Họ tên và các trường hồ sơ cần cập nhật → hồ sơ đã lưu                                |
 | GET    | `/users/:id`                       | Công khai     | Hồ sơ công khai                                                                       |
 | GET    | `/matches`                         | Công khai     | `{items,total,page,limit}`                                                            |
-| GET    | `/matches/mine`                    | Đăng nhập     | `{hosted,requests}`; hosted có pendingCount                                           |
+| GET    | `/matches/mine`                    | Đăng nhập     | `{hosted,requests,opponents}`                                                         |
 | GET    | `/matches/:id`                     | Công khai     | Chi tiết, host công khai, đội hình đã duyệt, quota vị trí                             |
 | POST   | `/matches`                         | Đăng nhập     | Tạo kèo (có `matchType`, `recruitmentCount`, `contactPhone`)                          |
 | PATCH  | `/matches/:id`                     | Chủ kèo       | Sửa thông tin (gồm `contactPhone`) trước giờ bắt đầu                                  |
@@ -28,6 +28,8 @@ Các request ghi dữ liệu cần `Content-Type: application/json` và `X-KT-Cl
 | PATCH  | `/matches/:id/requests/:requestId` | Chủ kèo       | `{status:"accepted"\|"rejected"}`                                                     |
 
 GET `/matches` nhận: `matchType` (`teammate|opponent`, mặc định `teammate`), `sport=football`, `pitchSize` (`5|7`), `district`, `level`, `q`, `from`, `to` (ISO8601 bắt buộc có múi giờ; `from` inclusive `>=`, `to` exclusive `<`), `available=true`, `sort=soonest|newest|fee`, `page` (1..10000), `limit` (1..30, mặc định 12). Danh sách trả các kèo bóng đá ở Cần Thơ còn mở và chưa bắt đầu. `q` tìm tên kèo, tên sân, địa chỉ hoặc quận bằng ILIKE; `district` lọc khu vực bằng ILIKE; ký tự wildcard được escape. Trình độ là bộ lọc chính xác; bỏ bộ lọc để bao gồm mọi trình độ.
+
+`GET /matches/mine` trả kèo đã tổ chức trong `hosted` (kèm `pendingCount`), yêu cầu đã gửi trong `requests` và các kèo đối thủ do mình tổ chức đã chọn được đội trong `opponents`. Kèo bị kiểm duyệt ẩn được loại khỏi cả ba danh sách. Thông báo kiểm duyệt vẫn xuất hiện trong hộp thông báo của tài khoản liên quan.
 
 POST `/matches` ví dụ (Tìm đồng đội bóng đá):
 
@@ -63,10 +65,11 @@ Mã xác thực đăng ký và khôi phục mật khẩu do Twilio Verify gửi 
 API tự gán Cần Thơ cho kèo mới. Các request tìm, tạo, sửa kèo và sửa hồ sơ giữ hợp đồng dữ liệu không có trường thành phố đầu vào.
 
 - `GET /notifications`, `PATCH /notifications/:id/read` đọc hộp thông báo và đánh dấu đã đọc cho chính tài khoản.
-- Mỗi tài khoản có tối đa 3 yêu cầu chờ (bảo vệ bằng PostgreSQL advisory lock theo tài khoản). Người gửi có thể **rút ngay** yêu cầu đang chờ bất kỳ lúc nào (kể cả sau giờ bắt đầu nếu vẫn `pending`); yêu cầu đã rút/từ chối vẫn giữ trong `GET /matches/mine`.
+- Luồng Tìm đồng đội giới hạn mỗi tài khoản tối đa 3 yêu cầu đồng đội đang chờ bằng PostgreSQL advisory lock theo tài khoản. Luồng Tìm đối thủ hiện xử lý yêu cầu độc lập và chưa có giới hạn số yêu cầu chờ theo tài khoản.
+- Người gửi có thể **rút ngay** yêu cầu đang chờ bất kỳ lúc nào (kể cả sau giờ bắt đầu nếu vẫn `pending`). Yêu cầu đã rút hoặc bị từ chối vẫn hiện trong `GET /matches/mine` khi kèo còn hiển thị.
 - `GET /matches/:id/contact` trả số điện thoại liên hệ của kèo (fallback về số tài khoản host đối với kèo cũ có `contactPhone = NULL`) cho thành viên đã đăng nhập.
 - `GET /matches/:id/ratings` trả đánh giá đã gửi của tài khoản. `POST /matches/:id/ratings` nhận `{targetId,score}` với điểm từ 1 đến 5. Chỉ các thành viên khác nhau trong đội hình của kèo hoàn thành mới được đánh giá, một lượt cho mỗi cặp người và mỗi kèo.
 - `POST /matches/:id/report` nhận `{reason}` của thành viên.
 - `GET /moderation/reports`, `PATCH /moderation/reports/:id` là API quản trị. Quyết định dùng `{status:"dismissed"|"hidden"}`.
-- `GET /ready` kiểm tra khả năng truy cập database và schema vận hành.
+- `GET /ready` trả 503 nếu database chưa truy cập được hoặc thiếu bảng hay cột mà API cần.
 - Giới hạn IP theo từng thao tác tài khoản được chia sẻ qua PostgreSQL. Đăng xuất thu hồi phiên hiện tại. Đổi mật khẩu thu hồi mọi phiên.
